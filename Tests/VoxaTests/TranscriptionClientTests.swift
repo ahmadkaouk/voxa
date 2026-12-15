@@ -380,6 +380,25 @@ enum TranscriptionClientChecks {
         try unitExpect(haiku["fallbacks"] == nil)
         let opus = try JSONSerialization.jsonObject(with: FeedbackClient.anthropicBody(fromChat: chat, model: .opus)) as! [String: Any]
         try unitEqual(opus["fallbacks"] as? String, "default")
+        // The reply format is the same bytes in every request, so the service prepares it only once,
+        // and each mistake is written as it was said before the fix.
+        func format(_ transcript: String) throws -> String {
+            let chat = try FeedbackClient.requestBody(transcript)
+            let body = String(decoding: try FeedbackClient.anthropicBody(fromChat: chat, model: .haiku), as: UTF8.self)
+            return String(body[body.range(of: #""output_config":"#)!.lowerBound..<body.range(of: #""system":"#)!.lowerBound])
+                .components(separatedBy: #""messages":"#)[0]
+        }
+        let first = try format("One sample.")
+        for _ in 0..<20 { try unitEqual(try format("Another sample."), first) }
+        for names in [["corrections", "misheard", "natural", "used"], ["said", "better", "kind", "focus", "why", "habit"],
+                      ["id", "title", "rule"]] {
+            let places = names.compactMap { first.range(of: "\"\($0)\":{")?.lowerBound }
+            try unitExpect(places.count == names.count && places == places.sorted())
+        }
+        // Only the order is ours: the content is what went in, whatever characters it has.
+        let odd: [String: Any] = ["b": ["é \"quoted\" \\ /\n", 2, true, NSNull()], "a": [String: Any](), "c": [Any]()]
+        try unitEqual(try JSONSerialization.jsonObject(with: FeedbackClient.stableJSON(odd)) as? NSDictionary, odd as NSDictionary)
+        try unitEqual(String(decoding: try FeedbackClient.stableJSON(["b": true, "a": 1]), as: UTF8.self), #"{"a":1,"b":true}"#)
         try unitEqual(ClaudeModel.fromRawOrDefault("unknown"), .sonnet)
         try unitEqual(FeedbackService.fromRawOrDefault("anthropic"), .anthropic)
         try unitEqual(FeedbackService.fromRawOrDefault("unknown"), .openAI)

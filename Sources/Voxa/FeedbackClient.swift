@@ -252,7 +252,27 @@ struct FeedbackClient: FeedbackAnalyzing {
             "output_config": ["effort": "low", "format": ["type": "json_schema", "schema": claudeSchema(schema)]],
         ]
         if model.fallsBack { request["fallbacks"] = "default" }
-        return try JSONSerialization.data(withJSONObject: request)
+        return try stableJSON(request)
+    }
+
+    /// The order the model writes its answer in: what was said before the fix, mistakes before the full text.
+    static let fieldOrder = ["corrections", "misheard", "heard", "meant", "said", "better", "kind", "focus", "why",
+                             "habit", "id", "title", "rule", "natural", "used"]
+
+    /// JSON with the same bytes for the same request. A Swift dictionary has no fixed order, and to the
+    /// service a reply format in another order is a new one: it prepares it again, which takes time,
+    /// and can't reuse the cached instructions.
+    static func stableJSON(_ value: Any) throws -> Data {
+        if let list = value as? [Any] {
+            return Data("[".utf8) + Data(try list.map(stableJSON).joined(separator: Data(",".utf8))) + Data("]".utf8)
+        }
+        guard let object = value as? [String: Any] else {
+            return try JSONSerialization.data(withJSONObject: value, options: .fragmentsAllowed)
+        }
+        func rank(_ key: String) -> Int { fieldOrder.firstIndex(of: key) ?? -1 }
+        let keys = object.keys.sorted { (rank($0), $0) < (rank($1), $1) }
+        let fields = try keys.map { try stableJSON($0) + Data(":".utf8) + stableJSON(object[$0]!) }
+        return Data("{".utf8) + Data(fields.joined(separator: Data(",".utf8))) + Data("}".utf8)
     }
 
     /// Claude's structured outputs take `anyOf` where OpenAI's schemas list several types.
@@ -301,7 +321,7 @@ struct FeedbackClient: FeedbackAnalyzing {
             "focus": focus, "habit": habit,
         ]
         let correction: [String: Any] = ["type": "object", "properties": correctionProperties,
-                                         "required": correctionProperties.keys.sorted(), "additionalProperties": false]
+                                         "required": fieldOrder.filter { correctionProperties[$0] != nil }, "additionalProperties": false]
         let misheard: [String: Any] = ["type": "object", "additionalProperties": false,
             "required": ["heard", "meant"], "properties": ["heard": string, "meant": string]]
         let natural: [String: Any] = ["type": "object", "additionalProperties": false,
@@ -322,8 +342,8 @@ struct FeedbackClient: FeedbackAnalyzing {
 
     static func structuredRequest(instructions: String, input: [String: Any], schema: [String: Any],
                                   name: String, maxTokens: Int = 16_384) throws -> Data {
-        let input = try JSONSerialization.data(withJSONObject: input)
-        return try JSONSerialization.data(withJSONObject: [
+        let input = try stableJSON(input)
+        return try stableJSON([
             "model": model, "store": false, "reasoning_effort": "low", "max_completion_tokens": maxTokens,
             "messages": [["role": "system", "content": instructions],
                          ["role": "user", "content": String(decoding: input, as: UTF8.self)]],

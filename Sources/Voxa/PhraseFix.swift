@@ -255,12 +255,12 @@ struct PhraseLayout: Equatable {
 /// When each part of a fix happens, in seconds from the moment the phrase is on screen.
 struct PhraseTiming: Equatable {
     /// The phrase as it was said, long enough to recognise it.
-    static let read = 0.4
-    static let blame = 0.22
-    static let move = 0.45
-    static let mark = 0.26
+    static let read = 0.2
+    static let blame = 0.12
+    static let move = 0.28
+    static let mark = 0.16
     /// The next phrase starts while this one settles.
-    static let stride = 0.62
+    static let stride = 0.26
     static let total = read + blame + move + mark
 
     /// 0 to 1: the phrase gets its turn, the wrong words turn red, the words move, and the
@@ -279,7 +279,7 @@ struct PhraseTiming: Equatable {
 
     init(at time: Double) {
         func part(_ start: Double, _ length: Double) -> Double { min(1, max(0, (time - start) / length)) }
-        arrived = Self.easeOut(part(0, 0.25))
+        arrived = Self.easeOut(part(0, 0.14))
         blamed = Self.easeOut(part(Self.read, Self.blame))
         moved = Self.spring(part(Self.read + Self.blame, Self.move))
         marked = Self.easeOut(part(Self.read + Self.blame + Self.move * 0.7, Self.mark))

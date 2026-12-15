@@ -34,7 +34,7 @@ pasted as dictated; suggestions appear separately for you to review.
 
 - **Watch your mistakes fix themselves.** You see only the few words that were wrong.
   They turn red, move into place, and what changed ends up highlighted. Three mistakes take
-  under three seconds, and there is nothing long to read.
+  a second and a half, and there is nothing long to read.
 - **Hear it.** Click a mistake to hear it said right, or press ⌘D for your whole dictation
   the way a fluent speaker would say it.
 - **No mistakes, no window.** A clean dictation gets a short “No mistakes” and is gone.

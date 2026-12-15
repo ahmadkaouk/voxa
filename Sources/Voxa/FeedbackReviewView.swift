@@ -121,7 +121,7 @@ struct FeedbackReviewView: View {
     private func start(_ index: Int) -> Date? {
         guard !settled, !reduceMotion, let appeared else { return nil }
         // Rows opened later have had their moment; they show up finished.
-        return index < ReviewContent.limit ? appeared.addingTimeInterval(0.15 + Double(index) * PhraseTiming.stride) : nil
+        return index < ReviewContent.limit ? appeared.addingTimeInterval(0.1 + Double(index) * PhraseTiming.stride) : nil
     }
 
     // MARK: Full text

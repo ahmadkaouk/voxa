@@ -150,7 +150,7 @@ The review is built to take in at a glance, in the same dark window as your dict
 - Each mistake is the few words you said, in large type, and it **puts itself right** in
   front of you: the wrong words turn red, swapped words trade places, a missing word drops
   in, and a lime highlighter runs under what changed. One follows the other, and three are
-  done in under three seconds.
+  done in a second and a half.
 - What stays is the sentence to say. What you said is small, red and crossed out just above
   it, or reads **missing** when a word was left out.
 - Under it is one short reason in plain words. For a mistake that keeps coming back you also

@@ -40,13 +40,13 @@ struct DictationWindowView: View {
                         // The text fades in once there is room for it. Only its opacity animates, not its place.
                         .animation(nil, value: layout.isReview)
                         .opacity(layout.isReview ? 1 : 0).allowsHitTesting(layout.isReview)
-                        .animation(reduceMotion || settled ? nil : .easeOut(duration: 0.18).delay(0.14), value: layout.isReview)
+                        .animation(reduceMotion || settled ? nil : .easeOut(duration: 0.12).delay(0.08), value: layout.isReview)
                 }
                 content(layout)
             }
                 .modifier(DictationShape(size: layout.size, cornerRadius: layout.cornerRadius, layout: layout,
                                          border: contrast == .increased ? 0.5 : 0.16))
-                .animation(reduceMotion || settled ? nil : .spring(response: 0.32, dampingFraction: 0.9), value: layout)
+                .animation(reduceMotion || settled ? nil : .spring(response: 0.26, dampingFraction: 0.9), value: layout)
                 .environment(\.colorScheme, .dark)
                 .opacity(appeared && !activity.leaving ? 1 : 0)
                 .animation(.easeOut(duration: 0.15), value: appeared && !activity.leaving)

@@ -518,8 +518,8 @@ enum FeedbackChecks {
         try unitExpect(reading.arrived == 1 && reading.blamed == 0 && reading.moved == 0)
         let blamed = PhraseTiming(at: PhraseTiming.read + PhraseTiming.blame)
         try unitExpect(blamed.blamed == 1 && blamed.moved == 0 && blamed.marked == 0)
-        // Three mistakes are done within three seconds, and nothing jumps on the way.
-        try unitExpect(2 * PhraseTiming.stride + PhraseTiming.total < 3)
+        // The speaker looks for two to four seconds: three mistakes are done within a second and a half.
+        try unitExpect(2 * PhraseTiming.stride + PhraseTiming.total < 1.5)
         var last = PhraseTiming.start
         for step in 0...200 {
             let next = PhraseTiming(at: Double(step) / 200 * PhraseTiming.total)

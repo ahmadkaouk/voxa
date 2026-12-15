@@ -79,7 +79,7 @@ Habit tagging needs its own pass, with a habit list in the request:
   words turn red, then swapped words trade places, missing words drop in, dropped words leave,
   and a lime highlighter runs under what changed. At rest the big line is the sentence to say,
   with what was said small, red and crossed out above it, or “missing”. Rows wait for their turn
-  dimmed, and three are done in under three seconds. With Reduce Motion they appear finished.
+  dimmed, and three are done in a second and a half. With Reduce Motion they appear finished.
 - Each mistake has one short reason. One that belongs to a habit corrected at least twice also
   shows how often it went right in the last ten judged dictations. Clicking a mistake reads the
   better wording aloud, word by word, and clicking again stops it. At most three are shown;
