@@ -108,12 +108,12 @@ struct ActivityOverlayView: View {
                     waveform
                     VStack(alignment: .leading, spacing: 3) {
                         Text(model.content.title)
-                            .font(.system(size: 13, weight: .semibold))
+                            .font(Look.text(13, .semibold))
                             .foregroundStyle(ink)
                             .lineLimit(1).minimumScaleFactor(0.8)
                         TimelineView(.animation(minimumInterval: 1, paused: model.phase != .listening)) { timeline in
                             Text(model.phase == .idle ? (model.content.subtitle ?? "Ready when you are") : elapsed(at: timeline.date))
-                                .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                                .font(Look.text(11, .medium)).monospacedDigit()
                                 .foregroundStyle(secondaryInk)
                                 .lineLimit(1).minimumScaleFactor(0.8)
                         }
@@ -152,10 +152,10 @@ struct ActivityOverlayView: View {
                 .frame(width: 40, height: 36)
                 VStack(alignment: .leading, spacing: 3) {
                     Text(model.phase == .outputting ? model.content.title : processingTitle)
-                        .font(.system(size: 13, weight: .semibold)).foregroundStyle(ink)
+                        .font(Look.text(13, .semibold)).foregroundStyle(ink)
                         .lineLimit(1).minimumScaleFactor(0.8)
                     Text(model.content.subtitle ?? "\(elapsed(at: Date())) recorded")
-                        .font(.system(size: 11, weight: .medium)).monospacedDigit()
+                        .font(Look.text(11, .medium)).monospacedDigit()
                         .foregroundStyle(secondaryInk)
                         .lineLimit(1)
                 }

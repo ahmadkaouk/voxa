@@ -10,6 +10,7 @@ INFO="$APP_DIR/Contents/Info.plist"
 [ -x "$APP_DIR/Contents/MacOS/Voxa" ]
 [ -s "$APP_DIR/Contents/Resources/Voxa.icns" ]
 [ -d "$APP_DIR/Contents/Resources/Sounds/Zen" ]
+[ -s "$APP_DIR/Contents/Resources/Fonts/BricolageGrotesque.ttf" ]
 # The final product has one executable. Inspect all files, including nested helper bundles.
 MACHO_COUNT=0
 while IFS= read -r -d '' path; do

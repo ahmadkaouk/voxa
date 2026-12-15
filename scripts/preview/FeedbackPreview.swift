@@ -3,49 +3,43 @@ import SwiftUI
 
 private struct PreviewFeedback: FeedbackAnalyzing {
     let result: FeedbackAnalysis
-    func analyze(_ transcript: String, apiKey: String, knownPatterns: Set<LearningFocus>, context: FeedbackTextContext?) async throws -> FeedbackAnalysis { result }
+    func analyze(_ transcript: String, apiKey: String, knownPatterns: Set<LearningFocus>,
+                 context: FeedbackTextContext?) async throws -> FeedbackAnalysis { result }
 }
 
-private actor PreviewLessons: CorrectionStoring {
-    var lessons: [SavedCorrection]
-    init(_ lessons: [SavedCorrection] = []) { self.lessons = lessons }
-    func load() -> [SavedCorrection] { lessons }
-    func save(_ corrections: [SavedCorrection]) { lessons = corrections }
-}
-
-private actor PreviewProgress: LearningProgressStoring {
-    var records: [LearningRecord]
-    init(_ records: [LearningRecord]) { self.records = records }
-    func load() -> [LearningRecord] { records }
-    func save(_ records: [LearningRecord]) { self.records = records }
-}
-
-private actor PreviewPracticeHistory: PracticeHistoryStoring {
-    func load() -> [PracticeReview] { [] }
-    func save(_ reviews: [PracticeReview]) {}
-}
-
-private struct PreviewPracticeEvaluator: PracticeEvaluating {
-    func evaluate(_ answer: String, target: PracticeTarget, step: PracticeStep, apiKey: String) async throws -> PracticeResult {
-        .init(outcome: .success, explanation: "Visited puts your new example in the past tense.", suggestion: nil, evidence: answer)
+private struct PreviewRetry: RetryChecking {
+    let outcomes: [RetryOutcome]
+    func check(first: String, fixes: [EnglishFeedback], second: String, apiKey: String) async throws -> RetryResult {
+        RetryResult(transcript: second, outcomes: outcomes)
     }
 }
 
-/// Renders shipping views without opening the microphone, using credentials, or touching user history.
+private actor PreviewRecorder: DictationRecording {
+    func start(id: UUID, limit: TimeInterval) async throws {}
+    func stop(id: UUID) async throws -> Data { Data() }
+    func cancel(id: UUID) async {}
+    func snapshot() async -> AudioRecorderSnapshot { AudioRecorderSnapshot() }
+}
+
+private struct PreviewTranscriber: DictationTranscribing {
+    func transcribe(_ audio: Data, model: ModelOption, apiKey: String, timing: TranscriptionTiming?) async throws -> String { "" }
+}
+
+private struct PreviewPractice: PracticeCoaching {
+    let items: [PracticeItem]
+    func items(for habit: Habit, apiKey: String) async throws -> [PracticeItem] { items }
+    func check(_ said: String, item: PracticeItem, habit: Habit, apiKey: String) async throws -> PracticeCheck {
+        EnglishText.spokenWords(said) == EnglishText.spokenWords(item.answer)
+            ? PracticeCheck(outcome: .right, better: nil, why: "The helper word comes before “we”.")
+            : PracticeCheck(outcome: .almost, better: item.answer, why: "“Do” comes right after “why”, before “we”.")
+    }
+}
+
+/// Renders the coach's shipping views with synthetic fixtures. No microphone, credentials,
+/// network or user history.
 @main
 private enum FeedbackPreview {
-    static let correction = EnglishFeedback(kind: .grammar,
-        original: "Yesterday I go to the office.", suggestion: "Yesterday I went to the office.",
-        explanation: "Use the past tense for a completed action yesterday.",
-        practicePrompt: "Say one thing you did yesterday.",
-        alternative: SpokenAlternative(wording: "I was at the office yesterday.",
-            explanation: "Use this when your location matters more than the journey.",
-            pattern: "I was at + place + time", focus: .pastTense), focus: .pastTense)
-    static let phrasing = EnglishFeedback(kind: .phrasing,
-        original: "I want to ask you if it is possible for us to move the meeting to tomorrow.",
-        suggestion: "Could we move the meeting to tomorrow?",
-        explanation: "A shorter way to make the same polite request.",
-        practicePrompt: "Make another request using Could we…?", pattern: "Could we + action?", focus: .politeRequests)
+    static let questions = "word-order-in-questions", articles = "missing-a-the"
 
     @MainActor static func main() {
         _ = NSApplication.shared
@@ -56,279 +50,242 @@ private enum FeedbackPreview {
         RunLoop.main.run()
     }
 
-    @MainActor static func run() async throws {
-        try await verifyOverlayLifecycle()
-        let now = Date()
-        let bar = ActivityOverlayModel()
-        bar.phase = .listening; bar.content = .init(title: "Listening", subtitle: nil)
-        bar.startedAt = now.addingTimeInterval(-12); bar.level = 0.65
-        try await render(ActivityOverlayView(model: bar), name: "recorder-light", scheme: .light)
-        try await render(ActivityOverlayView(model: bar), name: "recorder-dark", scheme: .dark)
-        bar.phase = .idle; bar.startedAt = nil
-        try await render(ActivityOverlayView(model: bar), name: "recorder-idle", scheme: .light)
+    // MARK: Fixtures
 
-        // A spoken explanation: ranked fixes, repeated mistakes, a misheard phrase and the natural version.
-        let explanation = "If total is equal to target, we return the two index. However, if total is different than target, then we have two options. So the goal here, so the idea, we have two options… since the array is sorted, if I shift the pointer to the right, I will have an element that is smaller. Brute force is O and squared, but here we’ve saw that we go through the array one time, so it’s linear."
-        func fix(_ said: String, _ better: String, _ why: String, kind: FeedbackKind = .grammar,
-                 focus: LearningFocus? = nil, alternatives: [SpokenAlternative] = []) -> EnglishFeedback {
-            .init(kind: kind, original: said, suggestion: better, explanation: why,
-                  practicePrompt: "Say a new sentence with it.", alternatives: alternatives, focus: focus)
+    /// Eight weeks of reviewed dictations: fewer mistakes each week, and five habits at different stages.
+    static func document(now: Date) -> CoachDocument {
+        let day: TimeInterval = 86_400
+        func habit(_ id: String, _ title: String, _ rule: String, _ examples: [(String, String, Double)],
+                   fixed: Double? = nil) -> Habit {
+            Habit(id: id, title: title, rule: rule,
+                  examples: examples.map { .init(said: $0.0, better: $0.1, date: now.addingTimeInterval(-$0.2 * day)) },
+                  firstSeen: now.addingTimeInterval(-56 * day), fixedAt: fixed.map { now.addingTimeInterval(-$0 * day) })
         }
-        let explanationFixes = [
-            fix("the two index", "the two indices", "After two, use the plural.", focus: .plurals),
-            fix("if total is different than target", "if the total doesn’t match the target",
-                "Say “the total” and “the target”. “Doesn’t match” is quicker to say.", focus: .articles,
-                alternatives: [.init(wording: "if the sum isn’t equal to the target", explanation: "more precise"),
-                               .init(wording: "if the sum is off", explanation: "casual, shorter")]),
-            fix("we’ve saw", "we’ve seen", "After have, use seen, not saw.", focus: .verbForm),
-            fix("one time", "once", "“Once” is the natural way to say “one time”.", kind: .phrasing),
-            fix("I will have an element", "I get an element", "“Get” is shorter when you describe a result.", kind: .phrasing),
-            EnglishFeedback(kind: .transcriptionIssue, original: "O and squared", suggestion: "O of n squared",
-                            explanation: FeedbackClient.misheardExplanation, practicePrompt: "")
+        var document = CoachDocument()
+        document.habits = [
+            habit(questions, "Word order in questions", "In a question, “can”, “do” or “is” comes before “we”, “you” or “it”.",
+                  [("How we can avoid this?", "How can we avoid this?", 1), ("Why we need two pointers here?", "Why do we need two pointers here?", 3)]),
+            habit(articles, "Missing a / the", "Say “a” for one of many, and “the” for the one we both know.",
+                  [("We use hash map.", "We use a hash map.", 0), ("store it in set", "store it in a set", 1),
+                   ("return index of the pair", "return the index of the pair", 2)]),
+            habit("where-also-goes", "Where “also” goes", "“Also” comes after “can”, “is” or “will”, not before.",
+                  [("We also can sort it.", "We can also sort it.", 2)]),
+            habit("how-to-as-a-question", "“How to…?” as a question", "Ask with “How do I…?”, not “How to…?”.",
+                  [("How to deploy this?", "How do I deploy this?", 4)]),
+            habit("questions-inside-a-sentence", "Questions inside a sentence", "After “I don’t know”, keep the normal order: what it is.",
+                  [("I don’t know what is the problem.", "I don’t know what the problem is.", 1)]),
+            habit("discuss-not-discuss-about", "Discuss, not discuss about", "Use “discuss” without “about”.",
+                  [("We discussed about the API change.", "We discussed the API change.", 20)], fixed: 15),
+            habit("once-not-one-time", "Once, not one time", "“Once” is the natural way to say “one time”.",
+                  [("We go through the array one time.", "We go through the array once.", 30)], fixed: 24),
         ]
-        let natural: [NaturalSentence] = [
-            .init(said: "If total is equal to target, we return the two index.",
-                  natural: "If the sum equals the target, I return their indices."),
-            .init(said: "However, if total is different than target, then we have two options.",
-                  natural: "If it doesn’t, there are two cases."),
-            .init(said: "So the goal here, so the idea, we have two options… since the array is sorted, if I shift the pointer to the right, I will have an element that is smaller.",
-                  natural: "Since the array is sorted, moving the pointer to the right gives me a smaller element."),
-            .init(said: "Brute force is O and squared, but here we’ve saw that we go through the array one time, so it’s linear.",
-                  natural: "Brute force would be O of n squared, but here I only pass through the array once, so it’s linear.")
+        // Oldest first; true is clean. These are each habit's ten newest judged dictations.
+        let strips: [String: [Bool]] = [
+            questions: [false, false, true, false, true, true, false, true, true, true],
+            articles: [false, true, false, false, true, false, true, false, true, false],
+            "where-also-goes": [true, false, true, true, false, true, true, false, true, true],
+            "how-to-as-a-question": [true, true, false, true, true, true, false, true, true, true],
+            "questions-inside-a-sentence": [false, true, true, false, false, true, false, true, false, true],
         ]
-        let history: [LearningRecord] = (0..<6).map { index in
-            LearningRecord(id: UUID(), date: now.addingTimeInterval(Double(-index - 1) * 86_400),
-                           analysis: .init(feedback: index < 4 ? [correction, explanationFixes[0], explanationFixes[1]] : [phrasing]))
-        }
-        let explained = try await review(.init(feedback: explanationFixes, natural: natural), text: explanation, history: history,
-            context: FeedbackTextContext(appName: "Visual Studio Code", source: .nearbyText, text: "def two_sum(numbers, target):"))
-        try await render(FeedbackReviewView(controller: explained), name: "review-light", scheme: .light)
-        try await render(FeedbackReviewView(controller: explained), name: "review-dark", scheme: .dark)
-        try await render(FeedbackReviewView(controller: explained, maximumHeight: 450), name: "review-small", scheme: .light)
-        guard explained.toggleComparison() else { throw FeedbackError.invalidResponse }
-        try await render(FeedbackReviewView(controller: explained), name: "review-compare", scheme: .light)
-        await explained.shutdown()
-
-        // No mistakes, but a more natural way to say part of it.
-        let fluentText = "Yesterday I went to the office. We reviewed the API changes together."
-        let fluent = try await review(.init(feedback: [], natural: [
-            .init(said: "Yesterday I went to the office.", natural: "Yesterday I went to the office."),
-            .init(said: "We reviewed the API changes together.", natural: "We went through the API changes together.")
-        ]), text: fluentText, history: [])
-        try await render(FeedbackReviewView(controller: fluent), name: "review-nothing-to-fix", scheme: .light)
-        await fluent.shutdown()
-
-        let singleCorrection = EnglishFeedback(kind: .grammar,
-            original: "What do you mean by keep submitted material versions in Drive?",
-            suggestion: "What do you mean by keeping submitted material versions in Drive?",
-            explanation: "After “by”, use the -ing form.",
-            practicePrompt: "Ask a new question using What do you mean by + -ing?", focus: .verbForm)
-        let single = try await review(.init(feedback: [singleCorrection]), text: singleCorrection.original, history: [],
-            context: FeedbackTextContext(appName: "ChatGPT", source: .nearbyText, text: "Where should we keep the file versions?"))
-        let compactSize = try await render(FeedbackReviewView(controller: single), name: "review-single-light", scheme: .light)
-        guard compactSize.height < 520 else { throw FeedbackError.invalidResponse }
-        try await render(FeedbackReviewView(controller: single), name: "review-single-dark", scheme: .dark)
-        await single.shutdown()
-
-        let earlierLessons: [EnglishFeedback] = [
-            .init(kind: .grammar, original: "Can you tell me what is the plan?",
-                  suggestion: "Can you tell me what the plan is?", explanation: "Use statement word order.",
-                  practicePrompt: "Ask an indirect question.", focus: .questionOrder),
-            .init(kind: .grammar, original: "I need answer.", suggestion: "I need an answer.",
-                  explanation: "Use an article with a singular countable noun.",
-                  practicePrompt: "Ask for something using an article.", focus: .articles),
-            .init(kind: .grammar, original: "We discussed about the plan.", suggestion: "We discussed the plan.",
-                  explanation: "Use discuss without about.", practicePrompt: "Say what you discussed.", focus: .prepositions)
+        // Slips in each earlier week, oldest first, for the per-habit trend.
+        let earlier: [String: [Int]] = [
+            questions: [9, 9, 9, 9, 6, 5, 5], articles: [10, 9, 10, 9, 10, 10, 10],
+            "where-also-goes": [4, 4, 4, 4, 2, 2, 1], "how-to-as-a-question": [3, 3, 3, 3, 1, 0, 1],
+            "questions-inside-a-sentence": [5, 5, 4, 5, 5, 4, 5],
         ]
-
-        let deletion = EnglishFeedback(kind: .grammar, original: "We discussed about the plan.",
-            suggestion: "We discussed the plan.", explanation: "Use discuss without about.",
-            practicePrompt: "Say what you discussed.", focus: .prepositions)
-        let insertion = EnglishFeedback(kind: .grammar, original: "She ready.", suggestion: "She is ready.",
-            explanation: "Use is before an adjective to describe her state.",
-            practicePrompt: "Describe someone’s state.", focus: .verbForm)
-        let recognition = EnglishFeedback(kind: .transcriptionIssue, original: "Cash the API response.",
-            suggestion: "Cache the API response.", explanation: FeedbackClient.misheardExplanation, practicePrompt: "")
-        let edgeCases = try await review(.init(feedback: [deletion, insertion, recognition]),
-            text: [deletion, insertion, recognition].map(\.original).joined(separator: " "), history: [])
-        try await render(FeedbackReviewView(controller: edgeCases), name: "review-insert-delete-recognition", scheme: .light)
-        await edgeCases.shutdown()
-
-
-        let rewrite = EnglishFeedback(kind: .construction,
-            original: "The project, what I wanted it is for that people can know about why the changes and what the next step would be.",
-            suggestion: "I wanted the project to help people understand the changes and the next step.",
-            explanation: "Say what you wanted the project to do: “I wanted the project to help…”.",
-            practicePrompt: "Explain what you wanted a project to help people do.", focus: .sentenceStructure)
-        let rewritten = try await review(.init(feedback: [rewrite]), text: rewrite.original, history: [])
-        try await render(FeedbackReviewView(controller: rewritten), name: "review-rewrite", scheme: .light)
-        await rewritten.shutdown()
-
-        let generalSettings = SettingsSidebarLayout(selection: .constant(.general)) {
-            GeneralSettingsView(permissions: .init(microphone: .notDetermined, accessibility: false, inputMonitoring: false),
-                onRequestMicrophone: {}, onOpenSettings: { _ in })
-        }.frame(width: 820, height: 620)
-        try await render(generalSettings, name: "settings-general-light", scheme: .light)
-        try await render(generalSettings, name: "settings-general-dark", scheme: .dark)
-        for (name, permissions) in [
-            ("missing", Permissions(microphone: .denied, accessibility: false, inputMonitoring: false)),
-            ("enabled", Permissions(microphone: .authorized, accessibility: true, inputMonitoring: true)),
-            ("restricted", Permissions(microphone: .restricted, accessibility: false, inputMonitoring: false))
-        ] {
-            try await render(SettingsSidebarLayout(selection: .constant(.general)) {
-                GeneralSettingsView(permissions: permissions, onRequestMicrophone: {}, onOpenSettings: { _ in })
-            }.frame(width: 760, height: 560), name: "settings-general-\(name)-small", scheme: .light)
-        }
-
-        let privacySettings = SettingsSidebarLayout(selection: .constant(.privacy)) {
-            PrivacySettingsView(excludedApps: [.init(bundleID: "example.private", name: "Private workspace")],
-                onExclude: { _ in }, onAllow: { _ in })
-        }.frame(width: 820, height: 620)
-        try await render(privacySettings, name: "settings-privacy-light", scheme: .light)
-        try await render(privacySettings, name: "settings-privacy-dark", scheme: .dark)
-        try await render(SettingsSidebarLayout(selection: .constant(.privacy)) {
-            PrivacySettingsView(excludedApps: [], onExclude: { _ in }, onAllow: { _ in })
-        }.frame(width: 760, height: 560), name: "settings-privacy-small", scheme: .light)
-        let shortcutSettings = SettingsSidebarLayout(selection: .constant(.shortcuts)) {
-            ShortcutsSettingsView(recorder: HotkeyRecorder(), toggle: .defaultToggle,
-                finishAndSubmit: .defaultFinishAndSubmit, saveFeedback: .defaultSaveFeedback, cancel: .defaultCancel)
-        }.frame(width: 820, height: 620)
-        try await render(shortcutSettings, name: "settings-shortcuts-light", scheme: .light)
-        try await render(shortcutSettings, name: "settings-shortcuts-dark", scheme: .dark)
-        try await render(SettingsSidebarLayout(selection: .constant(.apiKey)) {
-            APIKeySettingsView(configured: true, source: "keychain", input: .constant(""), onSave: {})
-        }.frame(width: 760, height: 560), name: "settings-key-small", scheme: .light)
-
-        let lessons = [correction, phrasing] + earlierLessons
-        let library = FeedbackController(store: PreviewLessons(lessons.enumerated().map { index, lesson in
-            SavedCorrection(id: UUID(), date: now.addingTimeInterval(Double(-index) * 86_400), feedback: lesson)
-        }), progressStore: PreviewProgress(history))
-        let practiceHistory = PracticeHistory(store: PreviewPracticeHistory())
-        for _ in 0..<200 where !library.storageReady || !library.progress.ready || !practiceHistory.ready {
-            try await Task.sleep(nanoseconds: 5_000_000)
-        }
-        try await render(SavedCorrectionsView(controller: library, history: practiceHistory, onShortReview: {})
-            .frame(width: 1060, height: 680), name: "learning-library-light", scheme: .light)
-        try await render(SavedCorrectionsView(controller: library, history: practiceHistory, onShortReview: {})
-            .frame(width: 1060, height: 680), name: "learning-library-dark", scheme: .dark)
-        try await render(SavedCorrectionsView(controller: library, history: practiceHistory, initialSection: .saved)
-            .frame(width: 940, height: 560), name: "learning-library-small", scheme: .light)
-        try await render(SavedCorrectionsView(controller: library, history: practiceHistory, initialSearch: "indirect")
-            .frame(width: 1060, height: 680), name: "learning-search", scheme: .light)
-        try await render(SavedCorrectionsView(controller: library, history: practiceHistory, initialSearch: "no matching lesson")
-            .frame(width: 940, height: 560), name: "learning-search-empty", scheme: .light)
-        try await render(SavedCorrectionsView(controller: library, history: practiceHistory, onShortReview: {}, initialSection: .practice)
-            .frame(width: 1060, height: 680), name: "learning-practice", scheme: .light)
-        try await render(SavedCorrectionsView(controller: library, history: practiceHistory, initialSection: .mistakes)
-            .frame(width: 1060, height: 680), name: "learning-progress", scheme: .light)
-        await library.shutdown()
-
-        let practice = PracticeController(evaluator: PreviewPracticeEvaluator(), historyStore: PreviewPracticeHistory())
-        practice.prepare = { _ in .init(apiKey: "synthetic-preview", model: .gptTranscribe) }
-        let target = PracticeTarget(lesson: .init(id: UUID(), date: now, feedback: correction), alternative: false)
-        practice.open([target])
-        try await render(PracticeView(controller: practice).frame(width: 540, height: 590), name: "practice-repeat", scheme: .light)
-        practice.newSentence()
-        try await render(PracticeView(controller: practice).frame(width: 540, height: 590), name: "practice-new", scheme: .light)
-        practice.submitTyped("Yesterday I visited a friend.")
-        for _ in 0..<200 where practice.phase != .result { try await Task.sleep(nanoseconds: 5_000_000) }
-        try await render(PracticeView(controller: practice).frame(width: 540, height: 590), name: "practice-result", scheme: .dark)
-        practice.close()
-        practice.open([target, .init(lesson: .init(id: UUID(), date: now, feedback: phrasing), alternative: false)], review: true)
-        try await render(PracticeView(controller: practice).frame(width: 540, height: 590), name: "short-review", scheme: .light)
-        await practice.shutdown()
-    }
-
-    @MainActor static func verifyOverlayLifecycle() async throws {
-        let frameName = "VoxaOverlayFixture-" + UUID().uuidString
-        defer { NSWindow.removeFrame(usingName: frameName) }
-        let overlay = ActivityOverlayController(frameName: frameName)
-        func show(_ phase: ActivityOverlayPhase) {
-            overlay.show(phase, content: .init(title: "Fixture", subtitle: nil), level: 0.6,
-                         onStart: {}, onCancel: {}, onStop: {})
-        }
-        show(.listening)
-        guard let panel = NSApp.windows.first(where: { $0.frameAutosaveName == frameName }),
-              panel.isVisible, panel.isMovable else { throw FeedbackError.invalidResponse }
-        let visible = panel.screen!.visibleFrame
-        let origin = NSPoint(x: visible.midX - panel.frame.width / 2, y: visible.midY)
-        panel.setFrameOrigin(origin)
-        // Event positions are relative to the window as it moves. No hardware cursor polling.
-        let start = CGPoint(x: 90, y: 26)
-        overlay.model.onMove(start, start, false)
-        overlay.model.onMove(start, CGPoint(x: 120, y: 30), false)
-        overlay.model.onMove(start, CGPoint(x: 110, y: 31), false)
-        overlay.model.onMove(start, start, true)
-        let moved = NSPoint(x: origin.x + 50, y: origin.y - 9)
-        guard panel.frame.origin == moved else { throw FeedbackError.invalidResponse }
-        show(.transcribing)
-        guard panel.frame.origin == moved else { throw FeedbackError.invalidResponse }
-        show(.idle)
-        try await Task.sleep(for: .milliseconds(200))
-        guard !panel.isVisible else { throw FeedbackError.invalidResponse }
-        show(.idle)
-        guard !panel.isVisible else { throw FeedbackError.invalidResponse }
-        show(.listening)
-        guard panel.frame.origin == moved else { throw FeedbackError.invalidResponse }
-        overlay.hide(); show(.listening)
-        try await Task.sleep(for: .milliseconds(200))
-        guard panel.isVisible, overlay.model.phase == .listening else { throw FeedbackError.invalidResponse }
-        overlay.hide()
-        try await Task.sleep(for: .milliseconds(200))
-        panel.setFrameAutosaveName("")
-        let restored = ActivityOverlayController(frameName: frameName)
-        restored.show(.listening, content: .init(title: "Restored", subtitle: nil), level: 0,
-                      onStart: {}, onCancel: {}, onStop: {})
-        guard let restoredPanel = NSApp.windows.first(where: { $0.frameAutosaveName == frameName }),
-              restoredPanel.frame.origin == moved else { throw FeedbackError.invalidResponse }
-        restored.hide()
-        try await Task.sleep(for: .milliseconds(200))
-        restoredPanel.setFrameAutosaveName("")
-        panel.close(); restoredPanel.close()
-        for index in ActivityOverlayMetrics.waveform.indices {
-            for level in [0, 0.1, 0.7, 1, -1, Double.nan, Double.infinity] {
-                let height = ActivityOverlayMetrics.barHeight(index: index, level: level, time: 0)
-                // Bars must fit the waveform's 32-point frame.
-                guard height.isFinite, (3...32).contains(height) else { throw FeedbackError.invalidResponse }
+        let mistakes = [44, 46, 41, 38, 39, 33, 31, 29]
+        for week in 0..<8 {
+            for index in 0..<10 {
+                let date = now.addingTimeInterval(-Double(7 - week) * 7 * day - Double(index) * 0.4 * day - 60)
+                var slipped: [String] = [], clean: [String] = []
+                for (id, strip) in strips {
+                    if week == 7 {
+                        // index 0 is the newest record; strips run oldest first.
+                        if strip[9 - index] { clean.append(id) } else { slipped.append(id) }
+                    } else if index < (earlier[id]?[week] ?? 0) { slipped.append(id) }
+                }
+                document.records.append(CoachRecord(id: UUID(), date: date, words: 100, seconds: 288,
+                    mistakes: mistakes[week] / 10 + (index < mistakes[week] % 10 ? 1 : 0),
+                    slipped: slipped.sorted(), clean: clean.sorted()))
             }
         }
-        let quiet = ActivityOverlayMetrics.barHeight(index: 11, level: 0, time: 0)
-        let speaking = ActivityOverlayMetrics.barHeight(index: 11, level: 0.7, time: 0)
-        let later = ActivityOverlayMetrics.barHeight(index: 11, level: 0.7, time: 0.2)
-        guard speaking > quiet, speaking != later else { throw FeedbackError.invalidResponse }
-        print("PASS: native overlay hides at idle, restores moved position, survives rapid restart, and animates microphone levels")
+        document.records.sort { $0.date > $1.date }
+        document.focus = questions
+        document.practice = (0..<4).map { now.addingTimeInterval(-Double($0) * 0.5 * day - 600) }
+        return document
     }
 
-    @MainActor static func review(_ result: FeedbackAnalysis, text: String, history: [LearningRecord],
-                                 context: FeedbackTextContext? = nil) async throws -> FeedbackController {
-        let controller = FeedbackController(client: PreviewFeedback(result: result), store: PreviewLessons(),
-                                            progressStore: PreviewProgress(history))
-        for _ in 0..<200 where !controller.progress.ready || !controller.storageReady {
-            try await Task.sleep(nanoseconds: 5_000_000)
+    static let transcript = "How we can avoid the second loop? We use hash map to store each value. We've saw that every lookup takes constant time, so we go through the array one time. Then we cash the value."
+    static let second = "How can we avoid the second loop? We keep each value in hash map. We've seen that every lookup takes constant time, so we go through the array once."
+
+    static var analysis: FeedbackAnalysis {
+        func fix(_ said: String, _ better: String, _ why: String, kind: FeedbackKind = .grammar,
+                 focus: LearningFocus? = nil, habit: HabitTag? = nil, alternatives: [SpokenAlternative] = []) -> EnglishFeedback {
+            EnglishFeedback(kind: kind, original: said, suggestion: better, explanation: why,
+                            practicePrompt: "Say a new sentence with it.", alternatives: alternatives, focus: focus, habit: habit)
         }
+        return FeedbackAnalysis(feedback: [
+            fix("How we can avoid", "How can we avoid", "In a question, can comes before we.", focus: .questionOrder,
+                habit: HabitTag(id: questions, title: "Word order in questions", rule: ""),
+                alternatives: [SpokenAlternative(wording: "Is there a way to avoid", explanation: "softer")]),
+            fix("We use hash map", "We use a hash map", "One of many hash maps, so say a.", focus: .articles,
+                habit: HabitTag(id: articles, title: "Missing a / the", rule: "")),
+            fix("We've saw", "We've seen", "After have, use seen, not saw.", focus: .verbForm),
+            fix("one time", "once", "Once is the natural way to say one time.", kind: .phrasing),
+            fix("every lookup takes", "each lookup takes", "Each fits better when you mean one at a time.", kind: .phrasing),
+            EnglishFeedback(kind: .transcriptionIssue, original: "cash the value", suggestion: "cache the value",
+                            explanation: FeedbackClient.misheardExplanation, practicePrompt: ""),
+        ], natural: [
+            NaturalSentence(said: "How we can avoid the second loop?", natural: "How can we avoid the second loop?"),
+            NaturalSentence(said: "We use hash map to store each value.", natural: "We store each value in a hash map."),
+            NaturalSentence(said: "We've saw that every lookup takes constant time, so we go through the array one time.",
+                            natural: "Since every lookup takes constant time, we only go through the array once."),
+            NaturalSentence(said: "Then we cash the value.", natural: "Then we cache the value."),
+        ])
+    }
+
+    static let items = [
+        PracticeItem(kind: .sayItRight, label: "Say it right", prompt: "Why we need two pointers here?",
+                     answer: "Why do we need two pointers here?"),
+        PracticeItem(kind: .change, label: "Ask it as a yes/no question", prompt: "We can avoid the extra pass.",
+                     answer: "Can we avoid the extra pass?"),
+        PracticeItem(kind: .change, label: "Ask it as a yes/no question", prompt: "The array is already sorted.",
+                     answer: "Is the array already sorted?"),
+        PracticeItem(kind: .change, label: "Ask how", prompt: "We handle duplicates.", answer: "How do we handle duplicates?"),
+        PracticeItem(kind: .use, label: "Use it", prompt: "Ask a teammate what this function returns.",
+                     answer: "What does this function return?"),
+    ]
+
+    static let outcomes = [
+        RetryOutcome(status: .fixed, evidence: "How can we avoid", better: nil),
+        RetryOutcome(status: .still, evidence: "each value in hash map", better: "each value in a hash map"),
+        RetryOutcome(status: .fixed, evidence: "We've seen", better: nil),
+        RetryOutcome(status: .fixed, evidence: "once", better: nil),
+        RetryOutcome(status: .skipped, evidence: nil, better: nil),
+    ]
+
+    // MARK: Screens
+
+    @MainActor static func run() async throws {
+        let now = Date()
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .dark ? "-dark" : ""
+            let review = try await review(now: now)
+            try await render(FeedbackReviewView(controller: review), name: "review" + suffix, scheme: scheme)
+            try await sayItAgain(review)
+            try await render(FeedbackReviewView(controller: review), name: "review-second-try" + suffix, scheme: scheme)
+
+            let coach = Coach(store: VolatileCoachStore(document(now: now)))
+            for _ in 0..<200 where !coach.ready { try await Task.sleep(nanoseconds: 5_000_000) }
+            for tab in CoachTab.allCases {
+                let view = CoachWindowView(coach: coach, now: now, initialTab: tab,
+                                           initialExpanded: tab == .habits ? articles : nil, initialTopic: 0)
+                try await render(view.frame(width: 860, height: tab == .habits ? 860 : 700),
+                                 name: "coach-\(tab.rawValue)" + suffix, scheme: scheme)
+            }
+        }
+        try await practice(now: now)
+        for scheme in [ColorScheme.light, .dark] {
+            let suffix = scheme == .dark ? "-dark" : ""
+            for pane in SettingsPane.allCases {
+                let page = SettingsSidebarLayout(selection: .constant(pane)) {
+                    switch pane {
+                    case .general:
+                        GeneralSettingsView(permissions: Permissions(microphone: .authorized, accessibility: true, inputMonitoring: false),
+                                            onRequestMicrophone: {}, onOpenSettings: { _ in })
+                    case .shortcuts:
+                        ShortcutsSettingsView(recorder: HotkeyRecorder(), toggle: .defaultToggle,
+                            finishAndSubmit: .defaultFinishAndSubmit, saveFeedback: .defaultSaveFeedback, cancel: .defaultCancel)
+                    case .privacy:
+                        PrivacySettingsView(excludedApps: [.init(bundleID: "example.private", name: "Private workspace")],
+                                            onExclude: { _ in }, onAllow: { _ in })
+                    case .apiKey:
+                        APIKeySettingsView(source: "keychain", selectedProvider: .openAI, configured: { $0 != .mistral },
+                            openAIInput: .constant(""), mistralInput: .constant(""), feedbackService: .anthropic, claudeModel: .sonnet, onSave: { _ in })
+                    }
+                }.frame(width: 820, height: pane == .general ? 620 : 760)
+                try await render(page, name: "settings-\(pane.rawValue)" + suffix, scheme: scheme)
+            }
+        }
+        let empty = Coach(store: VolatileCoachStore())
+        for _ in 0..<200 where !empty.ready { try await Task.sleep(nanoseconds: 5_000_000) }
+        for tab in CoachTab.allCases {
+            try await render(CoachWindowView(coach: empty, now: now, initialTab: tab, initialTopic: 0).frame(width: 860, height: 620),
+                             name: "coach-\(tab.rawValue)-empty", scheme: .light)
+        }
+    }
+
+    /// One session from the first exercise to the summary, with a miss that is fixed on the second try.
+    @MainActor static func practice(now: Date) async throws {
+        let document = document(now: now)
+        let session = PracticeSession(recorder: PreviewRecorder(), transcriber: PreviewTranscriber(),
+                                      coach: PreviewPractice(items: items))
+        session.prepare = { _ in PracticeCredentials(apiKey: "synthetic-preview", model: .gptTranscribe) }
+        func settle() async throws {
+            for _ in 0..<200 where session.isBusy { try await Task.sleep(nanoseconds: 5_000_000) }
+        }
+        func shot(_ name: String) async throws {
+            let view = PracticeSessionView(session: session, strip: document.strip(for: questions),
+                                           streak: document.streak(for: questions)).frame(width: 640, height: 560)
+            try await render(view, name: "practice-" + name, scheme: .light)
+        }
+        guard let habit = document.habit(questions), session.open(habit) else { throw FeedbackError.invalidResponse }
+        try await settle()
+        try await shot("say-it-right")
+        session.submitTyped("Why we do need two pointers here?"); try await settle()
+        try await shot("almost")
+        session.tryAgain(); session.submitTyped(items[0].answer); try await settle()
+        try await shot("right")
+        session.next()
+        try await shot("question")
+        for item in items.dropFirst() {
+            session.submitTyped(item.answer); try await settle()
+            session.next()
+        }
+        guard session.phase == .finished else { throw FeedbackError.invalidResponse }
+        try await shot("finished")
+        session.close()
+    }
+
+    @MainActor static func review(now: Date) async throws -> FeedbackController {
+        let controller = FeedbackController(client: PreviewFeedback(result: analysis),
+                                            coachStore: VolatileCoachStore(document(now: now)),
+                                            retryClient: PreviewRetry(outcomes: outcomes))
+        for _ in 0..<200 where !controller.coach.ready { try await Task.sleep(nanoseconds: 5_000_000) }
         controller.setEnabled(true)
+        controller.onSayItAgain = { true }
         let id = UUID()
         controller.updateDictation(.starting(.init(id: id, origin: .manual, settings: .init()), requested: nil))
-        controller.analyze(id: id, transcript: text, apiKey: "synthetic-preview", context: context)
+        controller.analyze(id: id, transcript: transcript, apiKey: "synthetic-preview")
         controller.deliveryFinished(id: id); controller.updateDictation(.idle)
-        for _ in 0..<200 where controller.isAnalyzing || controller.progress.isSaving {
-            try await Task.sleep(nanoseconds: 5_000_000)
-        }
+        for _ in 0..<200 where controller.isAnalyzing { try await Task.sleep(nanoseconds: 5_000_000) }
         guard controller.panelVisible else { throw FeedbackError.invalidResponse }
         return controller
     }
 
-    @discardableResult @MainActor static func render<V: View>(_ content: V, name: String, scheme: ColorScheme) async throws -> CGSize {
+    @MainActor static func sayItAgain(_ controller: FeedbackController) async throws {
+        guard controller.sayItAgain() else { throw FeedbackError.invalidResponse }
+        let id = UUID()
+        controller.updateDictation(.starting(.init(id: id, origin: .manual, settings: .init()), requested: nil))
+        controller.updateDictation(.recording(.init(id: id, origin: .manual, settings: .init())))
+        try await render(FeedbackReviewView(controller: controller), name: "review-recording-second-try", scheme: .light)
+        controller.checkRetry(id: id, transcript: second, apiKey: "synthetic-preview")
+        controller.updateDictation(.idle)
+        for _ in 0..<200 where controller.isCheckingRetry { try await Task.sleep(nanoseconds: 5_000_000) }
+        guard controller.panelVisible, controller.retry != nil else { throw FeedbackError.invalidResponse }
+    }
+
+    @discardableResult @MainActor
+    static func render<V: View>(_ content: V, name: String, scheme: ColorScheme) async throws -> CGSize {
         NSApp.appearance = NSAppearance(named: scheme == .dark ? .darkAqua : .aqua)
-        let view = content.environment(\.colorScheme, scheme)
-            .padding(16).background(Color(nsColor: .windowBackgroundColor))
         // ImageRenderer omits AppKit-backed scroll views. Lay out an actual hosting view instead.
-        let hosting = NSHostingView(rootView: view)
+        let hosting = NSHostingView(rootView: content.environment(\.colorScheme, scheme))
         let size = hosting.fittingSize
         let window = NSWindow(contentRect: NSRect(origin: .zero, size: size), styleMask: [.borderless],
                               backing: .buffered, defer: false)
         window.isReleasedWhenClosed = false
         window.appearance = NSApp.appearance
+        window.backgroundColor = .clear
         window.contentView = hosting
         window.orderBack(nil)
         defer { window.orderOut(nil); window.close() }
@@ -336,11 +293,8 @@ private enum FeedbackPreview {
         hosting.layoutSubtreeIfNeeded()
         guard let bitmap = hosting.bitmapImageRepForCachingDisplay(in: hosting.bounds) else { throw FeedbackError.invalidResponse }
         hosting.cacheDisplay(in: hosting.bounds, to: bitmap)
-        guard let png = bitmap.representation(using: .png, properties: [:]) else {
-            throw FeedbackError.invalidResponse
-        }
-        let directory = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true)
-        let url = directory.appendingPathComponent(name + ".png")
+        guard let png = bitmap.representation(using: .png, properties: [:]) else { throw FeedbackError.invalidResponse }
+        let url = URL(fileURLWithPath: CommandLine.arguments[1], isDirectory: true).appendingPathComponent(name + ".png")
         try png.write(to: url)
         print("\(url.path) · \(Int(size.width))×\(Int(size.height)) pt")
         return size

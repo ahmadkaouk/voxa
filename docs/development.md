@@ -16,8 +16,8 @@ behavior. All commands below run from the repository root.
 | `test-install.sh` | Exercise installation and recovery in temporary directories using two supplied signed apps. |
 | `preview-overlay.sh` | Build an optional visual preview without recording or transcription. |
 | `preview-recording-styles.sh` | Build four native Liquid Glass recording-bar concepts for side-by-side and floating previews (macOS 26+). |
-| `preview-feedback.sh` | Render native feedback and learning views with isolated sample data. |
-| `preview-workspace.sh` | Build an interactive Settings and English Learning preview with in-memory fixtures. |
+| `preview-feedback.sh` | Render the review, the Coach window, practice and the Shortcuts page with isolated sample data. |
+| `preview-workspace.sh` | Build an interactive Settings preview with in-memory fixtures. Out of date: it predates the API Keys page and the Coach window, and does not compile. |
 | `check-text-context.sh` | Inspect focused editor context without recording or an API request. |
 
 ## Build and check
@@ -181,15 +181,15 @@ installed recording bar. The production app still supports macOS 13.
 The feedback review is a two-pane reading surface in the shared Dynamic Island (`FeedbackReviewView.width(for:)`),
 designed to be read at a glance. The title counts the top four fixes and how many are
 repeated. Each fix is a You said → Better row: `FeedbackPairText` marks the changed words
-on each side (red and struck through, then bold green), joining adjacent changes into one
-mark. The “Nth time” badge comes from `LearningProgress` category counts. Clicking a row
+on each side (red and struck through, then under a lime highlighter), joining adjacent changes into one
+mark. The Your focus tag comes from the coach's current focus. Clicking a row
 shows its plain-words reason and labelled alternatives; “+ N smaller fixes” reveals the
 rest in the model's order. Misheard words appear in one grey “Not counted” line. The
 natural version box shows the rewritten dictation, or sentence pairs while
 `showsComparison` is on (Compare or ⌘D), and Listen uses `AVSpeechSynthesizer`. Natural
-height is tried before a scrolling fallback; the footer keeps Got it (⌘S) visible. The
-shared shell follows the system color scheme, using white in light mode and opaque
-charcoal in dark mode. Increase Contrast strengthens outlines.
+height is tried before a scrolling fallback; the footer keeps Say it again (⌘R) and Done (⌘S)
+visible. After a second try the same panel shows one verdict per fix beside the second try. The
+shell is opaque and follows the system color scheme: off-white in light mode, near-black in dark mode. Increase Contrast strengthens outlines.
 
 Production recording and feedback use `DynamicIslandController`. `IslandPresentation.defaultFrame`
 places every state horizontally at the physical screen center with its bottom 20 points above the usable desktop edge.
@@ -198,9 +198,12 @@ or the screen height minus 64 points, whichever is smaller. The hosting view dis
 window constraints, while keeping intrinsic content measurement enabled. The controller measures the hosting view after presentation changes, and the shell reports later size changes such as explanation changes through `onGeometryChange`. Feedback uses its content's natural height up to the limit, then scrolls without visible
 indicators. Hover does not affect its size; explicit explanation actions fit the panel to its content. `FeedbackPanelController` is retained for standalone
 component previews and is no longer constructed by `AppController`.
-`./scripts/preview-feedback.sh` renders feedback, saved-lesson, progress, settings,
-and practice views under `.build/feedback-previews/`. It uses synthetic findings
-and in-memory storage, without microphone capture, credentials or user history.
+`./scripts/preview-feedback.sh` renders the review and its second-try state, the Coach
+window's three pages with and without history, a practice session from the first exercise
+to the summary, and the Shortcuts page under `.build/feedback-previews/`, in light and dark.
+It builds a minimal app bundle so the headline font loads as it does in the packaged app.
+It uses synthetic findings and in-memory storage, without microphone capture, credentials
+or user history.
 Native Liquid Glass is rendered by the window server and may be absent from the
 static bitmap captures. Use **Preview → Feedback Card Window** (Command-Shift-V) in
 the interactive workspace preview to inspect the production glass view, including
@@ -242,7 +245,7 @@ use a charcoal background with white labels, icons, and counts, inspired by Appl
 Books. Check light/dark and inactive-window contrast, keyboard selection, and that
 labels and lesson counts fit at minimum width.
 Feedback stays visible beyond the former five-second timeout, including clean reviews;
-clicking elsewhere leaves it visible. Close, Got it and the configured
+clicking elsewhere leaves it visible. Close, Done and the configured
 Cancel / Close shortcut dismiss it explicitly.
 
 `./scripts/test.sh output --live` opens a temporary text window to

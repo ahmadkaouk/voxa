@@ -39,19 +39,22 @@ struct EnglishFeedback: Codable, Equatable, Sendable {
     let original: String
     let suggestion: String
     let explanation: String
+    /// No longer requested; kept so older saved data still decodes. Practice writes its own exercises.
     let practicePrompt: String
     /// Other natural ways to say the suggestion; each explanation says how it differs.
     let alternatives: [SpokenAlternative]
     let pattern: String?
     let focus: LearningFocus?
+    /// The specific habit this correction belongs to, when it is one the speaker may repeat.
+    let habit: HabitTag?
 
     init(kind: FeedbackKind, original: String, suggestion: String, explanation: String,
          practicePrompt: String, alternatives: [SpokenAlternative] = [],
-         pattern: String? = nil, focus: LearningFocus? = nil) {
+         pattern: String? = nil, focus: LearningFocus? = nil, habit: HabitTag? = nil) {
         self.kind = kind; self.original = original; self.suggestion = suggestion
         self.explanation = explanation; self.practicePrompt = practicePrompt
         self.alternatives = alternatives
-        self.pattern = pattern; self.focus = focus
+        self.pattern = pattern; self.focus = focus; self.habit = habit
     }
 
     init(kind: FeedbackKind, original: String, suggestion: String, explanation: String,
@@ -63,7 +66,7 @@ struct EnglishFeedback: Codable, Equatable, Sendable {
     }
 
     private enum CodingKeys: String, CodingKey {
-        case kind, original, suggestion, explanation, practicePrompt, alternatives, alternative, pattern, focus
+        case kind, original, suggestion, explanation, practicePrompt, alternatives, alternative, pattern, focus, habit
     }
 
     init(from decoder: Decoder) throws {
@@ -78,6 +81,7 @@ struct EnglishFeedback: Codable, Equatable, Sendable {
             ?? values.decodeIfPresent(SpokenAlternative.self, forKey: .alternative).map { [$0] } ?? []
         pattern = try values.decodeIfPresent(String.self, forKey: .pattern)
         focus = try values.decodeIfPresent(LearningFocus.self, forKey: .focus)
+        habit = try values.decodeIfPresent(HabitTag.self, forKey: .habit)
     }
 
     func encode(to encoder: Encoder) throws {
@@ -90,18 +94,18 @@ struct EnglishFeedback: Codable, Equatable, Sendable {
         if !alternatives.isEmpty { try values.encode(alternatives, forKey: .alternatives) }
         try values.encodeIfPresent(pattern, forKey: .pattern)
         try values.encodeIfPresent(focus, forKey: .focus)
+        try values.encodeIfPresent(habit, forKey: .habit)
     }
 
     var isValid: Bool {
         guard Self.validPattern(pattern) else { return false }
-        if kind == .transcriptionIssue, focus != nil || pattern != nil || !alternatives.isEmpty { return false }
+        if kind == .transcriptionIssue, focus != nil || pattern != nil || habit != nil || !alternatives.isEmpty { return false }
         if kind == .grammar || kind == .construction, let focus, !focus.isGrammar { return false }
         guard alternatives.count <= Self.alternativeLimit, Set(alternatives.map(\.wording)).count == alternatives.count,
               alternatives.allSatisfy({ $0.isValid && $0.wording != suggestion && $0.wording != original }) else { return false }
         let required = [original, suggestion, explanation]
         return required.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 400 }
             && original != suggestion && practicePrompt.count <= 240
-            && (kind == .transcriptionIssue || !practicePrompt.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty)
     }
 
     static func validPattern(_ pattern: String?) -> Bool {
@@ -159,12 +163,6 @@ struct NaturalSentence: Codable, Equatable, Sendable {
         }
         return pairs
     }
-}
-
-struct SavedCorrection: Codable, Identifiable, Equatable, Sendable {
-    let id: UUID
-    let date: Date
-    let feedback: EnglishFeedback
 }
 
 /// Shared speech normalization for cosmetic-change filtering, practice and comparisons.
@@ -229,15 +227,18 @@ struct FeedbackPairText: Equatable {
 
 enum FeedbackError: LocalizedError, Equatable {
     case unavailable, invalidResponse, incompleteResponse, network, authentication, rateLimited, tooLong
+    /// The service refused with its own explanation, cleaned for display.
+    case service(name: String, status: Int, message: String)
     var errorDescription: String? {
         switch self {
         case .unavailable: return "English feedback is unavailable for the configured service."
         case .invalidResponse: return "English feedback could not be read."
         case .incompleteResponse: return "English feedback was cut short. Try a shorter dictation to review all corrections."
         case .network: return "English feedback is temporarily unavailable."
-        case .authentication: return "English feedback needs a working OpenAI API key. Add one under Settings → API Keys."
+        case .authentication: return "English feedback needs a working API key for the service chosen in Settings → API Keys."
         case .rateLimited: return "English feedback reached the service’s usage limit."
         case .tooLong: return "This dictation is too long for English feedback."
+        case .service(let name, let status, let message): return "\(name) refused English feedback (HTTP \(status)): \(message)"
         }
     }
 }

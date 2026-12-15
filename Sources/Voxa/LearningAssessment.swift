@@ -36,44 +36,15 @@ struct FeedbackAnalysis: Equatable, Sendable {
     let feedback: [EnglishFeedback]
     /// The whole dictation said more naturally, piece by piece.
     let natural: [NaturalSentence]
+    /// Habits the speaker got right in this dictation, where they could have slipped.
+    let used: [String]
 
-    init(feedback: [EnglishFeedback], natural: [NaturalSentence] = []) {
-        self.feedback = feedback; self.natural = natural
+    init(feedback: [EnglishFeedback], natural: [NaturalSentence] = [], used: [String] = []) {
+        self.feedback = feedback; self.natural = natural; self.used = used
     }
 
     func validated(for transcript: String) throws -> Self {
         Self(feedback: try EnglishFeedback.validated(feedback, for: transcript),
-             natural: NaturalSentence.validated(natural, for: transcript))
+             natural: NaturalSentence.validated(natural, for: transcript), used: used)
     }
-}
-
-/// Categories only: no dictated text, wording or scores are kept.
-struct LearningRecord: Codable, Identifiable, Equatable, Sendable {
-    let id: UUID
-    let date: Date
-    let mistakes: [LearningFocus]
-    let suggestions: [LearningFocus]
-
-    init(id: UUID, date: Date, analysis: FeedbackAnalysis) {
-        self.id = id; self.date = date
-        mistakes = LearningFocus.allCases.filter { focus in
-            analysis.feedback.contains { ($0.kind == .grammar || $0.kind == .construction) && $0.focus == focus }
-        }
-        suggestions = LearningFocus.allCases.filter { focus in
-            analysis.feedback.contains { ($0.kind == .phrasing && $0.focus == focus) || $0.alternatives.contains { $0.focus == focus } }
-        }
-    }
-
-    var hasLearningSignal: Bool { !mistakes.isEmpty || !suggestions.isEmpty }
-    var isValid: Bool {
-        hasLearningSignal && mistakes.allSatisfy(\.isGrammar)
-            && [mistakes, suggestions].allSatisfy { Set($0).count == $0.count }
-    }
-}
-
-struct PatternProgress: Identifiable {
-    let focus: LearningFocus
-    let corrections: Int
-    let suggestions: Int
-    var id: LearningFocus { focus }
 }

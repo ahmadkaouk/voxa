@@ -272,10 +272,11 @@ private final class ContextReaderFixture: ContextAccessibilityReading {
     }
 
     static func feedbackRevocationAndPersistenceBoundary() async throws {
-        let fixture = FeedbackFixture(), lessons = MemoryCorrections(), progress = MemoryLearningProgress(), gate = PipelineGate()
-        fixture.gate = gate
-        let controller = FeedbackController(client: fixture, store: lessons, progressStore: progress)
+        let fixture = FeedbackFixture(), coach = MemoryCoach(), gate = PipelineGate()
+        fixture.gate = gate; fixture.findings = [FeedbackChecks.taggedLesson]
+        let controller = FeedbackController(client: fixture, coachStore: coach)
         controller.setEnabled(true)
+        try await eventually { controller.coach.ready }
         let id = UUID(), context = FeedbackTextContext(appName: "Private app", source: .nearbyText, text: "Never store this captured excerpt")!
         controller.updateDictation(.starting(.init(id: id, origin: .manual, settings: .init()), requested: nil))
         controller.analyze(id: id, transcript: FeedbackChecks.lesson.original, apiKey: "fixture", context: context)
@@ -286,19 +287,20 @@ private final class ContextReaderFixture: ContextAccessibilityReading {
         gate.open()
         for _ in 0..<5 { await Task.yield() }
         try unitExpect(!controller.isAnalyzing && !controller.panelVisible && controller.contextAppName == nil)
-        try unitExpect(lessons.items.isEmpty && progress.records.isEmpty)
+        try unitExpect(controller.coach.document.records.isEmpty && controller.coach.document.habits.isEmpty)
         fixture.gate = nil
         let next = UUID()
         controller.updateDictation(.starting(.init(id: next, origin: .manual, settings: .init()), requested: nil))
         controller.analyze(id: next, transcript: FeedbackChecks.lesson.original, apiKey: "fixture", context: context)
         controller.deliveryFinished(id: next); controller.updateDictation(.idle)
-        try await eventually { controller.panelVisible && controller.storageReady && !controller.progress.isSaving }
+        try await eventually { controller.panelVisible }
         try unitEqual(controller.contextAppName, "Private app")
-        try unitExpect(controller.saveAndClose())
-        try await eventually { !controller.isSaving }
+        try unitExpect(controller.finishReview())
         await controller.shutdown()
-        let persisted = String(decoding: try JSONEncoder().encode(lessons.items), as: UTF8.self)
-            + String(decoding: try JSONEncoder().encode(progress.records), as: UTF8.self)
+        // The coach keeps the habit and its short example, and nothing from the nearby text.
+        try unitEqual(coach.document.records.count, 1)
+        let persisted = String(decoding: try JSONEncoder().encode(coach.document), as: UTF8.self)
+        try unitExpect(persisted.contains(FeedbackChecks.habit.title))
         try unitExpect(!persisted.contains(context.text) && !persisted.contains(context.appName))
     }
 

@@ -23,14 +23,14 @@ struct VoxaApp: App {
         }
         .defaultSize(width: 820, height: 620)
         .windowResizability(.contentMinSize)
-        .windowToolbarStyle(.unified)
+        .windowStyle(.hiddenTitleBar)
 
-        Window("English Learning", id: "english-lessons") {
-            VoxaLearningView(controller: appDelegate.controller)
+        Window("Coach", id: "coach") {
+            VoxaCoachView(controller: appDelegate.controller)
         }
         .defaultSize(width: 860, height: 700)
         .windowResizability(.contentMinSize)
-        .windowToolbarStyle(.unified)
+        .windowStyle(.hiddenTitleBar)
     }
 }
 
@@ -120,11 +120,23 @@ struct VoxaMenuView: View {
 
         Divider()
         Menu {
+            if let focus = controller.feedback.coach.focus { Text("Focus: \(focus.title)") }
+            Button("Open Coach…") {
+                openWindow(id: "coach")
+                NSApplication.shared.activate(ignoringOtherApps: true)
+            }
+            Button("Practise Now") { controller.startPractice() }
+                .disabled(!controller.canOpenPractice || controller.feedback.coach.focus == nil)
+                .help("Two minutes of spoken exercises on your focus habit.")
+            Button("Speak Freely") { controller.startQuietRecording() }
+                .disabled(!controller.canSpeakFreely)
+                .help("Records without pasting. You get a review when you stop.")
+            Divider()
             Toggle("English feedback", isOn: Binding(
                 get: { controller.preferences.englishFeedbackEnabled },
                 set: { controller.setEnglishFeedbackEnabled($0) }))
                 .disabled(!controller.canEditDictationSettings)
-                .help("Corrections, natural phrasing and practice after dictation. Feedback stays open until you close it, save it, or record again. Uses additional API requests.")
+                .help("Fixes and a natural version after dictation, and the habits your coach works on. Feedback stays open until you close it or record again. Uses additional API requests.")
             Toggle("Use Nearby Text Automatically", isOn: Binding(
                 get: { controller.preferences.automaticContextEnabled },
                 set: { controller.setAutomaticContextEnabled($0) }))
@@ -134,18 +146,13 @@ struct VoxaMenuView: View {
             if let status = controller.feedback.status { Text(status) }
             Button("Show Latest Feedback") { controller.feedback.showLatest() }
                 .disabled(!controller.feedback.hasReview || session.state.context != nil || controller.practice.isPresented)
-            Button("One-minute Review…") { controller.startShortReview() }
-                .disabled(!controller.canOpenPractice || !controller.practice.history.ready || controller.practice.history.isSaving || controller.practice.history.error != nil)
-            if let error = controller.practice.history.error {
+            if let error = controller.feedback.coach.error {
                 Text(error)
-                Button("Retry Review History") { controller.practice.history.retry() }.disabled(controller.practice.history.isSaving)
-            }
-            Button("Lessons & Progress…") {
-                openWindow(id: "english-lessons")
-                NSApplication.shared.activate(ignoringOtherApps: true)
+                Button("Retry Coach History") { controller.feedback.coach.retry() }
+                    .disabled(controller.feedback.coach.isSaving)
             }
         } label: {
-            Label("English Learning", systemImage: "text.bubble")
+            Label("Coach", systemImage: "text.bubble")
         }
 
         Divider()

@@ -74,14 +74,13 @@ PLIST
         Sources/Voxa/Preferences.swift Sources/Voxa/Keychain.swift Sources/Voxa/CaptureGuard.swift
         Sources/Voxa/TextContext.swift
         Sources/Voxa/EnglishFeedback.swift Sources/Voxa/FeedbackClient.swift
-        Sources/Voxa/FeedbackController.swift Sources/Voxa/CorrectionStore.swift Sources/Voxa/IslandPresentation.swift
-        Sources/Voxa/LearningAssessment.swift Sources/Voxa/LearningProgress.swift
-        Sources/Voxa/Practice.swift
-        Sources/Voxa/PracticeHistory.swift Sources/Voxa/PracticeController.swift
+        Sources/Voxa/FeedbackController.swift Sources/Voxa/IslandPresentation.swift
+        Sources/Voxa/LearningAssessment.swift
+        Sources/Voxa/Coach.swift Sources/Voxa/Retry.swift Sources/Voxa/PracticeSession.swift
         Tests/VoxaTests/NativeSetupTests.swift Tests/VoxaTests/UnitChecksSupport.swift
         Tests/VoxaTests/NativePipelineChecksSupport.swift Tests/VoxaTests/DictationSessionTests.swift
         Tests/VoxaTests/TranscriptionClientTests.swift Tests/VoxaTests/AsyncTranscriptOutputTests.swift
-        Tests/VoxaTests/FeedbackTests.swift Tests/VoxaTests/IslandPresentationTests.swift Tests/VoxaTests/LearningFeaturesTests.swift
+        Tests/VoxaTests/FeedbackTests.swift Tests/VoxaTests/IslandPresentationTests.swift Tests/VoxaTests/CoachTests.swift
         Tests/VoxaTests/TextContextTests.swift)
       ;;
     island)
@@ -103,7 +102,7 @@ if [ "$SUITE" = all ]; then
     case "${test_file##*/}" in
       HotkeyOptionTests.swift|TranscriptOutputTests.swift|DictationSoundTests.swift|AudioRecorderTests.swift) ;;
       DynamicIslandControllerTests.swift) ;;
-      DictationSessionTests.swift|TranscriptionClientTests.swift|AsyncTranscriptOutputTests.swift|NativeSetupTests.swift|FeedbackTests.swift|IslandPresentationTests.swift|LearningFeaturesTests.swift|TextContextTests.swift) ;;
+      DictationSessionTests.swift|TranscriptionClientTests.swift|AsyncTranscriptOutputTests.swift|NativeSetupTests.swift|FeedbackTests.swift|IslandPresentationTests.swift|CoachTests.swift|TextContextTests.swift) ;;
       *) echo "No standalone harness registered for $test_file; use XCTest or add coverage." >&2; exit 1 ;;
     esac
   done

@@ -5,8 +5,9 @@ import SwiftUI
 private typealias FeedbackViewState<Value> = SwiftUI.State<Value>
 private typealias FeedbackViewStateObject<Value: ObservableObject> = SwiftUI.StateObject<Value>
 
-/// English-only review, built to be read at a glance: the top fixes as
-/// "You said → Better" pairs beside the whole dictation said more naturally.
+/// English-only review, built to be read at a glance: the top fixes as "You said → Better"
+/// pairs beside the whole dictation said more naturally. After Say it again, the same panel
+/// shows which fixes landed in the second try.
 struct FeedbackReviewView: View {
     @ObservedObject var controller: FeedbackController
     var maximumHeight: CGFloat = 680
@@ -15,15 +16,15 @@ struct FeedbackReviewView: View {
     var onSizeChange: (() -> Void)? = nil
     var onMove: ((CGPoint, CGPoint, Bool) -> Void)? = nil
     /// A review with only fixes, or only a natural version, needs one column.
-    static let width: CGFloat = 460
+    static let width: CGFloat = 480
     /// Fixes on the left, the natural version on the right.
-    static let wideWidth: CGFloat = 840
-    static let fixesWidth: CGFloat = 440
+    static let wideWidth: CGFloat = 920
+    static let fixesWidth: CGFloat = 410
     /// Fixes shown before "smaller fixes"; the model ranks the most important first.
     static let topFixes = 4
 
     @MainActor static func isSideBySide(_ controller: FeedbackController) -> Bool {
-        !controller.fixes.isEmpty && controller.hasNaturalChanges
+        !controller.fixes.isEmpty && (controller.hasNaturalChanges || controller.retry != nil)
     }
 
     @MainActor static func width(for controller: FeedbackController) -> CGFloat {
@@ -35,12 +36,12 @@ struct FeedbackReviewView: View {
     @FeedbackViewState private var showsSmallerFixes = false
     @FeedbackViewStateObject private var speech = FeedbackSpeech()
 
-    private var fixes: [SavedCorrection] { controller.fixes }
-    private var visibleFixes: [SavedCorrection] { showsSmallerFixes ? fixes : Array(fixes.prefix(Self.topFixes)) }
+    private var fixes: [ReviewFix] { controller.fixes }
+    private var visibleFixes: [ReviewFix] { showsSmallerFixes ? fixes : Array(fixes.prefix(Self.topFixes)) }
     private var smallerFixCount: Int { max(0, fixes.count - Self.topFixes) }
-    private var error: String? { controller.storageError ?? controller.progress.error }
     private var naturalText: String { controller.natural.map(\.natural).filter { !$0.isEmpty }.joined(separator: " ") }
     private var sideBySide: Bool { Self.isSideBySide(controller) }
+    private var retry: RetryResult? { controller.retry }
 
     var body: some View {
         VStack(spacing: 0) {
@@ -50,41 +51,49 @@ struct FeedbackReviewView: View {
                 content.fixedSize(horizontal: false, vertical: true)
                 ScrollView(showsIndicators: false) { content }
             }
-            .frame(maxHeight: max(120, maximumHeight - 124))
+            .frame(maxHeight: max(120, maximumHeight - 140))
             .fixedSize(horizontal: false, vertical: true)
             footer
         }
         .frame(width: Self.width(for: controller))
         .fixedSize(horizontal: false, vertical: true)
         .onGeometryChange(for: CGFloat.self) { $0.size.height } action: { _ in onSizeChange?() }
-        .modifier(FeedbackReadingSurface(island: island, embedded: embeddedInIsland))
+        .modifier(FeedbackReadingSurface(embedded: embeddedInIsland))
         .environment(\.controlActiveState, .active)
-        .tint(Color(nsColor: FeedbackInk.added))
+        .font(Look.text(15))
+        .tint(Look.ink)
         .onChange(of: controller.findings.first?.id) { _ in
             expanded = nil; hoveredFix = nil; showsSmallerFixes = false; speech.stop()
         }
+        .onChange(of: retry) { _ in expanded = nil; speech.stop() }
         .onDisappear { speech.stop() }
     }
 
+    // MARK: Header
+
     private var header: some View {
-        HStack(alignment: .center, spacing: 8) {
-            HStack(alignment: .firstTextBaseline, spacing: 8) {
-                Text(title).font(.system(size: 17, weight: .semibold)).accessibilityAddTraits(.isHeader)
-                if let repeated = repeatedSummary {
-                    Text(repeated).font(.system(size: 13)).foregroundStyle(.secondary)
+        HStack(alignment: .center, spacing: 12) {
+            HStack(alignment: .firstTextBaseline, spacing: 10) {
+                Text(title).font(Look.display(26)).foregroundStyle(Look.ink).lineLimit(1)
+                    .accessibilityAddTraits(.isHeader)
+                if let subtitle {
+                    Text(subtitle).font(Look.text(13)).foregroundStyle(Look.secondary).lineLimit(1)
                 }
                 Spacer(minLength: 8)
             }
             .modifier(IslandMoveHandle(onMove: onMove))
             .help(onMove == nil ? "English feedback" : "Drag to move Voxa")
             Button { controller.discardReview() } label: { Image(systemName: "xmark") }
-                .buttonStyle(FeedbackIconButtonStyle(size: 26)).disabled(controller.isSaving)
+                .buttonStyle(FeedbackIconButtonStyle(size: 32, fill: Look.card))
                 .accessibilityLabel("Close feedback").help("Close · \(controller.cancelHotkey.symbolLabel)")
         }
-        .padding(.leading, 22).padding(.trailing, 16).padding(.top, 16).padding(.bottom, 6)
+        .padding(.leading, 24).padding(.trailing, 16).padding(.top, 16).padding(.bottom, 12)
     }
 
     private var title: String {
+        if let retry {
+            return retry.judged == 0 ? "Not said this time" : "\(retry.fixed) of \(retry.judged) fixed"
+        }
         let shown = min(fixes.count, Self.topFixes)
         switch shown {
         case 0: return "Nothing to fix"
@@ -93,102 +102,99 @@ struct FeedbackReviewView: View {
         }
     }
 
-    private var repeatedSummary: String? {
-        // Matches the repeat badges on the fixes counted in the title.
-        let shown = min(fixes.count, Self.topFixes)
-        let repeated = fixes.prefix(Self.topFixes).filter { previousOccurrences($0.feedback) > 0 }.count
-        guard repeated > 0 else { return nil }
-        if repeated == shown { return shown == 1 ? "made before" : shown == 2 ? "both made before" : "all made before" }
-        return "\(repeated) you’ve made before"
+    private var subtitle: String? {
+        if retry != nil { return "on your second try" }
+        // Matches the focus tags on the fixes counted in the title.
+        let focused = fixes.prefix(Self.topFixes).filter { controller.isFocus($0.feedback) }.count
+        switch focused {
+        case 0: return nil
+        case 1: return fixes.count == 1 ? "it is your focus" : "1 is your focus"
+        default: return "\(focused) are your focus"
+        }
     }
+
+    // MARK: Content
 
     @ViewBuilder private var content: some View {
         if sideBySide {
-            // Opening a fix grows only the left column; the natural version stays in view.
-            HStack(alignment: .top, spacing: 6) {
-                fixesColumn.frame(width: Self.fixesWidth, alignment: .leading)
-                naturalBox.frame(maxHeight: .infinity, alignment: .top)
-                    .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                    .padding(.top, 2)
+            // Opening a fix grows only the left card; the right one stays in view.
+            HStack(alignment: .top, spacing: 14) {
+                leftCard.frame(width: Self.fixesWidth, alignment: .leading)
+                rightCard.frame(maxHeight: .infinity, alignment: .top).lookCard(radius: Look.innerRadius, fill: Look.hero)
             }
-            .padding(.trailing, 16).padding(.bottom, 14)
+            .padding(.horizontal, 16).padding(.bottom, 2)
         } else {
-            VStack(alignment: .leading, spacing: 0) {
-                fixesColumn
+            VStack(alignment: .leading, spacing: 14) {
+                if !fixes.isEmpty || controller.coach.error != nil || !controller.transcriptionIssues.isEmpty { leftCard }
                 if controller.hasNaturalChanges {
-                    naturalBox
-                        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 16, style: .continuous))
-                        .padding(.horizontal, 16).padding(.top, 10)
+                    rightCard.lookCard(radius: Look.innerRadius, fill: Look.hero)
                 } else if fixes.isEmpty {
-                    Text("No mistakes this time.").font(.system(size: 13)).foregroundStyle(.secondary)
-                        .padding(.horizontal, 22).padding(.vertical, 8)
+                    Text("No mistakes this time.").font(Look.text(13)).foregroundStyle(Look.secondary)
+                        .padding(.horizontal, 8)
                 }
             }
-            .padding(.bottom, 14)
+            .padding(.horizontal, 16).padding(.bottom, 2)
             .frame(maxWidth: .infinity, alignment: .leading)
         }
     }
 
-    private var fixesColumn: some View {
+    private var leftCard: some View {
         VStack(alignment: .leading, spacing: 0) {
-            if let error { recovery(error).padding(.horizontal, 16).padding(.vertical, 8) }
-            if !fixes.isEmpty { fixesList }
-            misheardNote
+            if let error = controller.coach.error { recovery(error).padding(.bottom, 10) }
+            if let retry { outcomes(retry) }
+            else {
+                if !fixes.isEmpty { fixesList }
+                notes
+            }
         }
+        .padding(.horizontal, 20).padding(.top, 16).padding(.bottom, 12)
+        .frame(maxWidth: .infinity, alignment: .leading)
+        .lookCard(radius: Look.innerRadius)
     }
 
     // MARK: Fixes
 
     private var fixesList: some View {
         VStack(alignment: .leading, spacing: 0) {
-            HStack(spacing: 8) {
-                Text("You said").frame(maxWidth: .infinity, alignment: .leading)
+            HStack(spacing: 10) {
+                LookOverline("You said").frame(maxWidth: .infinity, alignment: .leading)
                 Color.clear.frame(width: 14, height: 1)
-                Text("Better").frame(maxWidth: .infinity, alignment: .leading)
+                LookOverline("Better").frame(maxWidth: .infinity, alignment: .leading)
                 Color.clear.frame(width: 14, height: 1)
             }
-            .font(.system(size: 10.5, weight: .semibold)).tracking(0.7).textCase(.uppercase)
-            .foregroundStyle(.secondary)
-            .padding(.horizontal, 22).padding(.top, 8).padding(.bottom, 2)
+            .padding(.bottom, 4)
             .accessibilityHidden(true)
             ForEach(Array(visibleFixes.enumerated()), id: \.element.id) { index, item in
-                if index > 0 { Rectangle().fill(.primary.opacity(0.08)).frame(height: 0.5).padding(.horizontal, 22) }
+                if index > 0 { Rectangle().fill(Look.line).frame(height: 1) }
                 fixRow(item)
-            }
-            if smallerFixCount > 0 {
-                Button { showsSmallerFixes.toggle() } label: {
-                    Text(showsSmallerFixes ? "Hide smaller fixes" : "+ \(smallerFixCount) smaller \(smallerFixCount == 1 ? "fix" : "fixes")")
-                        .font(.system(size: 13, weight: .medium)).foregroundStyle(.secondary)
-                        .padding(.vertical, 6).contentShape(Rectangle())
-                }
-                .buttonStyle(.plain).padding(.horizontal, 22).padding(.top, 2)
             }
         }
     }
 
-    private func fixRow(_ item: SavedCorrection) -> some View {
+    private func fixRow(_ item: ReviewFix) -> some View {
         let feedback = item.feedback
         let pair = FeedbackPairText(said: feedback.original, better: feedback.suggestion)
         let open = expanded == item.id
+        let focus = controller.isFocus(feedback)
         return VStack(alignment: .leading, spacing: 0) {
             Button { expanded = open ? nil : item.id } label: {
-                HStack(alignment: .firstTextBaseline, spacing: 8) {
-                    Text(pair.saidText).frame(maxWidth: .infinity, alignment: .leading)
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(pair.said()).frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "arrow.right").font(.system(size: 11, weight: .medium))
-                        .foregroundStyle(.tertiary).frame(width: 14)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(pair.betterText(size: 15))
-                        if let again = againLabel(feedback) { repeatBadge(again) }
+                        .foregroundStyle(Look.faint).frame(width: 14)
+                    VStack(alignment: .leading, spacing: 7) {
+                        Text(pair.better(size: 15))
+                        if focus { FocusPill() }
                     }
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: open ? "chevron.up" : "chevron.down")
                         .font(.system(size: 10, weight: .semibold))
-                        .foregroundStyle(open ? .secondary : .tertiary).frame(width: 14)
+                        .foregroundStyle(open ? Look.secondary : Look.faint).frame(width: 14)
                 }
-                .font(.system(size: 15)).lineSpacing(2)
+                .font(Look.text(15)).lineSpacing(2)
                 .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 12).padding(.vertical, 11)
-                .background(.primary.opacity(hoveredFix == item.id ? 0.05 : 0),
+                .padding(.horizontal, 8).padding(.vertical, 11)
+                .background(hoveredFix == item.id ? Look.inset : .clear,
                             in: RoundedRectangle(cornerRadius: 12, style: .continuous))
                 .contentShape(Rectangle())
             }
@@ -197,108 +203,214 @@ struct FeedbackReviewView: View {
                 if inside { hoveredFix = item.id } else if hoveredFix == item.id { hoveredFix = nil }
             })
             .accessibilityLabel("You said: \(feedback.original). Better: \(feedback.suggestion)")
-            .accessibilityValue(againLabel(feedback).map { "Made before, \($0)" } ?? "")
+            .accessibilityValue(focus ? "Your focus" : "")
             .accessibilityHint(open ? "Hides the reason" : "Shows the reason and other ways to say it")
             if open {
-                FeedbackFixDetail(feedback: feedback).padding(.horizontal, 12).padding(.bottom, 10)
+                FeedbackFixDetail(feedback: feedback).padding(.bottom, 10)
             }
         }
-        .padding(.horizontal, 10)
+        .padding(.horizontal, -8)
     }
 
-    /// A mistake made in earlier sessions, marked on the fix instead of in a section of its own.
-    private func repeatBadge(_ label: String) -> some View {
-        HStack(spacing: 4) {
-            Image(systemName: "arrow.clockwise").font(.system(size: 8.5, weight: .bold))
-            Text(label).font(.system(size: 10.5, weight: .semibold))
-        }
-        .foregroundStyle(Color(nsColor: FeedbackInk.again))
-        .padding(.leading, 5).padding(.trailing, 7).padding(.vertical, 2)
-        .background(Color(nsColor: FeedbackInk.again).opacity(0.13),
-                    in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-        .help("You’ve made this kind of mistake before")
-    }
-
-    private func previousOccurrences(_ feedback: EnglishFeedback) -> Int {
-        feedback.focus.map { controller.previousOccurrences(of: $0) } ?? 0
-    }
-
-    private static let ordinal: NumberFormatter = {
-        let formatter = NumberFormatter()
-        formatter.numberStyle = .ordinal
-        formatter.locale = Locale(identifier: "en_US")
-        return formatter
-    }()
-
-    private func againLabel(_ feedback: EnglishFeedback) -> String? {
-        let previous = previousOccurrences(feedback)
-        guard previous > 0, let count = Self.ordinal.string(from: NSNumber(value: previous + 1)) else { return nil }
-        return "\(count) time"
-    }
-
-    @ViewBuilder private var misheardNote: some View {
+    /// Smaller fixes and misheard words, kept on one quiet line under the fixes.
+    @ViewBuilder private var notes: some View {
         let heard = controller.transcriptionIssues.map { "“\($0.feedback.original)”" }
-        if !heard.isEmpty {
-            Text(heard.count == 1 ? "Not counted: \(heard[0]) was probably misheard."
-                                  : "Not counted, probably misheard: \(heard.joined(separator: ", ")).")
-                .font(.system(size: 11)).foregroundStyle(.secondary)
-                .fixedSize(horizontal: false, vertical: true)
-                .padding(.horizontal, 22).padding(.top, 4).padding(.bottom, 2)
+        if smallerFixCount > 0 || !heard.isEmpty {
+            VStack(alignment: .leading, spacing: 6) {
+                if smallerFixCount > 0 {
+                    Button { showsSmallerFixes.toggle() } label: {
+                        Text(showsSmallerFixes ? "Hide smaller fixes" : "+ \(smallerFixCount) smaller \(smallerFixCount == 1 ? "fix" : "fixes")")
+                            .font(Look.text(12, .semibold)).foregroundStyle(Look.ink)
+                            .contentShape(Rectangle())
+                    }
+                    .buttonStyle(.plain).fixedSize()
+                }
+                if !heard.isEmpty {
+                    Text(heard.count == 1 ? "Not counted: \(heard[0]) was probably misheard."
+                                          : "Not counted, probably misheard: \(heard.joined(separator: ", ")).")
+                        .font(Look.text(12)).foregroundStyle(Look.secondary)
+                        .fixedSize(horizontal: false, vertical: true)
+                }
+            }
+            .frame(maxWidth: .infinity, alignment: .leading)
+            .padding(.top, 10)
+            .overlay(alignment: .top) { if !fixes.isEmpty { Rectangle().fill(Look.line).frame(height: 1) } }
         }
+    }
+
+    // MARK: Second try
+
+    private func outcomes(_ result: RetryResult) -> some View {
+        VStack(alignment: .leading, spacing: 0) {
+            ForEach(Array(zip(fixes, result.outcomes).enumerated()), id: \.element.0.id) { index, entry in
+                if index > 0 { Rectangle().fill(Look.line).frame(height: 1) }
+                outcomeRow(entry.0.feedback, entry.1)
+            }
+        }
+    }
+
+    private func outcomeRow(_ feedback: EnglishFeedback, _ outcome: RetryOutcome) -> some View {
+        let original = FeedbackPairText(said: feedback.original, better: feedback.suggestion)
+        return HStack(alignment: .firstTextBaseline, spacing: 12) {
+            switch outcome.status {
+            case .fixed:
+                Image(systemName: "checkmark").font(.system(size: 10, weight: .heavy)).foregroundStyle(Look.onPill)
+                    .frame(width: 20, height: 20).background(Look.pill, in: Circle())
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
+                HStack(alignment: .firstTextBaseline, spacing: 10) {
+                    Text(original.better(size: 15))
+                    if controller.isFocus(feedback) { FocusPill() }
+                }
+            case .still:
+                Circle().strokeBorder(Look.wrong, lineWidth: 2).frame(width: 20, height: 20)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
+                VStack(alignment: .leading, spacing: 6) {
+                    let pair = outcome.evidence.flatMap { said in outcome.better.map { FeedbackPairText(said: said, better: $0) } } ?? original
+                    HStack(alignment: .firstTextBaseline, spacing: 10) {
+                        Text(pair.said()).frame(maxWidth: .infinity, alignment: .leading)
+                        Image(systemName: "arrow.right").font(.system(size: 11, weight: .medium))
+                            .foregroundStyle(Look.faint).frame(width: 14)
+                        Text(pair.better(size: 15)).frame(maxWidth: .infinity, alignment: .leading)
+                    }
+                    Text("Still there").font(Look.text(12, .bold)).foregroundStyle(Look.wrong)
+                }
+            case .skipped:
+                Image(systemName: "minus").font(.system(size: 10, weight: .heavy)).foregroundStyle(Look.faint)
+                    .frame(width: 20, height: 20)
+                    .alignmentGuide(.firstTextBaseline) { $0[.bottom] - 5 }
+                VStack(alignment: .leading, spacing: 4) {
+                    Text(feedback.suggestion).foregroundStyle(Look.secondary)
+                    Text("Not said this time").font(Look.text(12)).foregroundStyle(Look.secondary)
+                }
+            }
+            Spacer(minLength: 0)
+        }
+        .font(Look.text(15)).lineSpacing(2)
+        .fixedSize(horizontal: false, vertical: true)
+        .padding(.vertical, 12)
+        .accessibilityElement(children: .combine)
+        .accessibilityValue(outcome.status == .fixed ? "Fixed" : outcome.status == .still ? "Still there" : "Not said this time")
+    }
+
+    /// The second try, with the fixes that landed under the highlighter and what is still wrong underlined.
+    private func secondTryText(_ result: RetryResult) -> AttributedString {
+        let transcript = result.transcript
+        var marks: [(range: Range<String.Index>, status: RetryOutcome.Status)] = []
+        for outcome in result.outcomes where outcome.status != .skipped {
+            guard let evidence = outcome.evidence, let range = transcript.range(of: evidence),
+                  !marks.contains(where: { $0.range.overlaps(range) }) else { continue }
+            marks.append((range, outcome.status))
+        }
+        marks.sort { $0.range.lowerBound < $1.range.lowerBound }
+        var text = AttributedString()
+        var cursor = transcript.startIndex
+        for mark in marks {
+            text += Self.heroRun(transcript[cursor..<mark.range.lowerBound])
+            var part = AttributedString(String(transcript[mark.range]))
+            if mark.status == .fixed {
+                part.foregroundColor = Look.onLime
+                part.backgroundColor = Look.lime
+                part.font = Look.text(18, .semibold)
+            } else {
+                part.foregroundColor = Look.heroWrong
+                part.underlineStyle = Text.LineStyle(pattern: .solid, color: Look.heroWrong)
+            }
+            text += part
+            cursor = mark.range.upperBound
+        }
+        return text + Self.heroRun(transcript[cursor...])
+    }
+
+    private static func heroRun(_ text: Substring) -> AttributedString {
+        var run = AttributedString(String(text))
+        run.foregroundColor = Look.heroText
+        return run
     }
 
     // MARK: Natural version
 
+    @ViewBuilder private var rightCard: some View {
+        if let retry { secondTryBox(retry) } else { naturalBox }
+    }
+
     private var naturalBox: some View {
-        VStack(alignment: .leading, spacing: 10) {
+        VStack(alignment: .leading, spacing: 14) {
             HStack(alignment: .center, spacing: 8) {
-                Text("Said more naturally").font(.system(size: 13, weight: .semibold)).lineLimit(1)
+                LookOverline("Said more naturally", color: Look.lime)
                     .accessibilityAddTraits(.isHeader)
                     .help("Rewritten from scratch where needed · same ideas, same order")
                 Spacer(minLength: 8)
-                compareSwitch
-                Button { speech.toggle(naturalText) } label: {
-                    Image(systemName: speech.isSpeaking ? "stop.fill" : "speaker.wave.2")
-                }
-                .buttonStyle(FeedbackIconButtonStyle(size: 28))
-                .accessibilityLabel(speech.isSpeaking ? "Stop reading" : "Listen to the natural version")
-                .help(speech.isSpeaking ? "Stop" : "Listen")
+                heroSwitch(first: "Clean", second: "Compare", secondSelected: controller.showsComparison,
+                           firstLabel: "Show only the natural version", secondLabel: "Compare with what you said")
+                listenButton
             }
             if controller.showsComparison { comparison }
-            else {
-                Text(naturalText).font(.system(size: 16)).lineSpacing(4)
-                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
-            }
+            else { naturalParagraph }
         }
-        .padding(.horizontal, 16).padding(.top, 12).padding(.bottom, 16)
+        .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 20)
         .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    /// Clean shows only the natural version; Compare puts each spoken sentence above it.
-    private var compareSwitch: some View {
-        HStack(spacing: 0) {
-            compareSegment("Clean", selected: !controller.showsComparison, shortcut: nil,
-                           label: "Show only the natural version")
-            compareSegment("Compare", selected: controller.showsComparison,
-                           shortcut: controller.compareHotkey.symbolLabel, label: "Compare with what you said")
+    private func secondTryBox(_ result: RetryResult) -> some View {
+        VStack(alignment: .leading, spacing: 14) {
+            HStack(alignment: .center, spacing: 8) {
+                LookOverline(controller.showsNaturalInRetry ? "Said more naturally" : "Your second try", color: Look.lime)
+                    .accessibilityAddTraits(.isHeader)
+                Spacer(minLength: 8)
+                if controller.hasNaturalChanges {
+                    heroSwitch(first: "Your try", second: "Natural", secondSelected: controller.showsNaturalInRetry,
+                               firstLabel: "Show your second try", secondLabel: "Show the natural version")
+                    if controller.showsNaturalInRetry { listenButton }
+                }
+            }
+            if controller.showsNaturalInRetry { naturalParagraph }
+            else {
+                Text(secondTryText(result)).font(Look.text(18)).lineSpacing(6)
+                    .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+            }
         }
-        .padding(2)
-        .background(.primary.opacity(0.07), in: RoundedRectangle(cornerRadius: 8, style: .continuous))
-        .fixedSize()
-        .help("Compare with what you said · \(controller.compareHotkey.symbolLabel)")
+        .padding(.horizontal, 22).padding(.top, 16).padding(.bottom, 20)
+        .frame(maxWidth: .infinity, alignment: .leading)
     }
 
-    private func compareSegment(_ title: String, selected: Bool, shortcut: String?, label: String) -> some View {
+    private var naturalParagraph: some View {
+        Text(naturalText).font(Look.text(18)).lineSpacing(5).foregroundStyle(Look.heroText)
+            .textSelection(.enabled).fixedSize(horizontal: false, vertical: true)
+    }
+
+    private var listenButton: some View {
+        Button { speech.toggle(naturalText) } label: {
+            Image(systemName: speech.isSpeaking ? "stop.fill" : "speaker.wave.2")
+        }
+        .buttonStyle(FeedbackIconButtonStyle(size: 28, fill: Look.heroTrack, ink: Look.heroText))
+        .accessibilityLabel(speech.isSpeaking ? "Stop reading" : "Listen to the natural version")
+        .help(speech.isSpeaking ? "Stop" : "Listen")
+    }
+
+    /// Two views of the same card; the second carries the shortcut that flips between them.
+    private func heroSwitch(first: String, second: String, secondSelected: Bool,
+                            firstLabel: String, secondLabel: String) -> some View {
+        HStack(spacing: 2) {
+            heroSegment(first, selected: !secondSelected, shortcut: nil, label: firstLabel)
+            heroSegment(second, selected: secondSelected, shortcut: controller.compareHotkey.symbolLabel, label: secondLabel)
+        }
+        .padding(3)
+        .background(Look.heroTrack, in: Capsule())
+        .fixedSize()
+        .help("\(secondLabel) · \(controller.compareHotkey.symbolLabel)")
+    }
+
+    private func heroSegment(_ title: String, selected: Bool, shortcut: String?, label: String) -> some View {
         Button { if !selected { controller.toggleComparison() } } label: {
             HStack(spacing: 5) {
                 Text(title)
                 if let shortcut { Text(shortcut).opacity(0.7) }
             }
-            .font(.system(size: 11.5, weight: .medium))
-            .foregroundStyle(selected ? .primary : .secondary)
-            .padding(.horizontal, 9).frame(height: 24)
-            .background(.primary.opacity(selected ? 0.13 : 0), in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-            .contentShape(Rectangle())
+            .font(Look.text(12, selected ? .semibold : .medium))
+            .foregroundStyle(selected ? Look.heroText : Look.heroSecondary)
+            .padding(.horizontal, 11).frame(height: 24)
+            .background(selected ? Look.heroControl : .clear, in: Capsule())
+            .contentShape(Capsule())
         }
         .buttonStyle(.plain)
         .accessibilityLabel(label)
@@ -311,12 +423,12 @@ struct FeedbackReviewView: View {
                 let unchanged = pair.natural == pair.said
                 VStack(alignment: .leading, spacing: 3) {
                     if !unchanged {
-                        Text(pair.said).strikethrough(true, color: Color(nsColor: FeedbackInk.wrong).opacity(0.55))
-                            .font(.system(size: 13)).foregroundColor(.secondary)
+                        Text(pair.said).strikethrough(true, color: Look.heroWrong.opacity(0.7))
+                            .font(Look.text(13)).foregroundColor(Look.heroFaint)
                     }
                     if !pair.natural.isEmpty {
-                        Text(pair.natural).font(.system(size: 16, weight: unchanged ? .regular : .medium))
-                            .foregroundColor(unchanged ? .primary : Color(nsColor: FeedbackInk.added))
+                        Text(pair.natural).font(Look.text(17, unchanged ? .regular : .medium))
+                            .foregroundColor(unchanged ? Look.heroText : Look.lime)
                     }
                 }
                 .lineSpacing(2)
@@ -330,85 +442,112 @@ struct FeedbackReviewView: View {
 
     // MARK: Footer and recovery
 
-    /// Says what the button does, so saving is never a surprise.
-    private var saveSummary: String? {
-        guard controller.hasLessons else { return nil }
-        switch fixes.count {
-        case 1: return "Saves this fix to your lessons"
-        case 2: return "Saves both fixes to your lessons"
-        default: return "Saves all \(fixes.count) fixes to your lessons"
-        }
+    /// What saying it again will do, or how the focus fared when it has been done.
+    private var retryCaption: String? {
+        guard sideBySide else { return nil }
+        guard let retry else { return "Same idea, one more time. Nothing is pasted." }
+        let focus = zip(fixes, retry.outcomes).filter { controller.isFocus($0.0.feedback) }.map(\.1.status)
+        if focus.isEmpty { return nil }
+        if focus.allSatisfy({ $0 == .fixed }) { return "Your focus was clean this time." }
+        return focus.contains(.still) ? "Your focus slipped again." : nil
     }
 
-    private var footer: some View {
+    @ViewBuilder private var footer: some View {
+        if controller.isRecordingRetry { recordingFooter }
+        else if controller.isCheckingRetry { checkingFooter }
+        else { reviewFooter }
+    }
+
+    /// While the second try is recorded: the review stays readable, with ways to finish or discard it.
+    private var recordingFooter: some View {
         HStack(spacing: 12) {
-            if let saveSummary {
-                Text(saveSummary).font(.system(size: 11.5)).foregroundStyle(.secondary).lineLimit(1)
+            TimelineView(.animation(minimumInterval: 1 / 8)) { timeline in
+                let phase = timeline.date.timeIntervalSinceReferenceDate
+                Circle().fill(Look.wrong).frame(width: 10, height: 10)
+                    .opacity(0.45 + 0.55 * abs(sin(phase * 2.2)))
             }
+            .frame(width: 10, height: 10)
+            .accessibilityHidden(true)
+            Text("Listening. Say it again, reading from above if you like.")
+                .font(Look.text(13, .medium)).foregroundStyle(Look.ink).lineLimit(1)
             Spacer(minLength: 8)
-            Button { controller.saveAndClose() } label: {
-                HStack(spacing: 9) {
-                    if controller.isSaving { ProgressView().controlSize(.mini) }
-                    Text(controller.isSaving ? (controller.storageReady ? "Saving…" : "Loading…") : "Got it")
-                    if !controller.isSaving {
-                        Text(controller.saveHotkey.symbolLabel).font(.system(size: 11, weight: .medium)).opacity(0.65)
-                    }
+            Button("Cancel") { controller.onCancelRetry?() }
+                .buttonStyle(LookButtonStyle(kind: .outline))
+                .help("Discard this try · \(controller.cancelHotkey.symbolLabel)")
+            Button { controller.onStopRetry?() } label: {
+                HStack(spacing: 8) {
+                    RoundedRectangle(cornerRadius: 2.5, style: .continuous).fill(Look.onSolid).frame(width: 9, height: 9)
+                    Text("Stop and check")
                 }
             }
-            .buttonStyle(FeedbackCommitButtonStyle())
-            .disabled(controller.isSaving || (controller.hasLessons && !controller.storageReady))
-            .help(controller.hasLessons ? "Save these fixes to your lessons and close" : "Close feedback")
+            .buttonStyle(LookButtonStyle(kind: .solid))
+            .help("Finish the second try")
         }
-        .padding(.leading, 22).padding(.trailing, 16).padding(.top, 12).padding(.bottom, 14)
-        .overlay(alignment: .top) { Rectangle().fill(.primary.opacity(0.08)).frame(height: 0.5) }
+        .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 16)
+        .accessibilityElement(children: .contain)
+        .accessibilityLabel("Recording your second try")
+    }
+
+    private var checkingFooter: some View {
+        HStack(spacing: 12) {
+            ProgressView().controlSize(.small)
+            Text("Checking your second try…").font(Look.text(13, .medium)).foregroundStyle(Look.secondary)
+            Spacer(minLength: 8)
+        }
+        .padding(.horizontal, 24).frame(height: 70)
+    }
+
+    private var reviewFooter: some View {
+        HStack(spacing: 14) {
+            if controller.canSayItAgain {
+                Button { controller.sayItAgain() } label: {
+                    HStack(spacing: 8) {
+                        Image(systemName: "arrow.clockwise").font(.system(size: 12, weight: .semibold))
+                        Text(retry == nil ? "Say it again" : "Try once more")
+                        Text(controller.retryHotkey.symbolLabel).font(Look.text(12, .medium))
+                            .foregroundStyle(Look.secondary)
+                    }
+                }
+                .buttonStyle(LookButtonStyle(kind: .outline))
+                .help("Record the same idea once more. Nothing is pasted.")
+                if let retryCaption {
+                    Text(retryCaption).font(Look.text(12)).foregroundStyle(Look.secondary).lineLimit(1)
+                }
+            }
+            Spacer(minLength: 8)
+            Button { controller.finishReview() } label: {
+                HStack(spacing: 8) {
+                    Text("Done")
+                    Text(controller.saveHotkey.symbolLabel).font(Look.text(12, .medium))
+                        .foregroundStyle(Look.onSolidFaint)
+                }
+            }
+            .buttonStyle(LookButtonStyle(kind: .solid))
+            .help("Close feedback")
+        }
+        .padding(.horizontal, 24).padding(.top, 14).padding(.bottom, 16)
     }
 
     private func recovery(_ message: String) -> some View {
-        VStack(alignment: .leading, spacing: 10) {
-            Label(controller.storageError != nil ? "Your review is still here" : "Progress couldn't be saved",
-                  systemImage: "exclamationmark.circle").font(.system(size: 12, weight: .semibold))
-            Text(message).font(.system(size: 12)).lineSpacing(3).fixedSize(horizontal: false, vertical: true)
-            Button("Try again") {
-                if controller.storageError != nil {
-                    if controller.storageReady { controller.saveAndClose() }
-                    else { controller.reloadSaved() }
-                }
-                if controller.progress.error != nil { controller.progress.retry() }
-            }.buttonStyle(.plain).font(.system(size: 12, weight: .semibold))
-                .disabled(controller.isSaving || controller.progress.isSaving)
+        HStack(alignment: .firstTextBaseline, spacing: 10) {
+            Label(message, systemImage: "exclamationmark.circle").font(Look.text(12))
+                .foregroundStyle(Look.ink).fixedSize(horizontal: false, vertical: true)
+            Spacer(minLength: 8)
+            Button("Try again") { controller.coach.retry() }
+                .buttonStyle(.plain).font(Look.text(12, .semibold)).foregroundStyle(Look.ink)
+                .disabled(controller.coach.isSaving)
         }
-        .padding(14).frame(maxWidth: .infinity, alignment: .leading)
-        .background(Color(nsColor: .systemOrange).opacity(0.09), in: RoundedRectangle(cornerRadius: 14))
+        .padding(12).frame(maxWidth: .infinity, alignment: .leading)
+        .background(Color(nsColor: .systemOrange).opacity(0.14), in: RoundedRectangle(cornerRadius: 14, style: .continuous))
     }
 }
 
 extension FeedbackPairText {
     /// What was said: context in grey, the wrong words struck through in red.
-    var saidText: AttributedString {
-        said.reduce(into: AttributedString()) { text, run in
-            var part = AttributedString(run.text)
-            if run.changed {
-                part.foregroundColor = Color(nsColor: FeedbackInk.wrong)
-                part.strikethroughStyle = Text.LineStyle(pattern: .solid, color: Color(nsColor: FeedbackInk.wrong))
-            } else {
-                part.foregroundColor = .secondary
-            }
-            text += part
-        }
-    }
+    var saidText: AttributedString { said() }
 
-    /// The better wording, with the changed words in bold green.
-    func betterText(size: CGFloat) -> AttributedString {
-        better.reduce(into: AttributedString()) { text, run in
-            var part = AttributedString(run.text)
-            if run.changed {
-                part.foregroundColor = Color(nsColor: FeedbackInk.added)
-                part.backgroundColor = Color(nsColor: FeedbackInk.addedBackground)
-                part.font = .system(size: size, weight: .semibold)
-            }
-            text += part
-        }
-    }
+    /// The better wording, with the changed words under the highlighter.
+    func betterText(size: CGFloat) -> AttributedString { better(size: size) }
 }
 
 /// Why a fix is better, and other ways to say it, shown when a fix is opened.
@@ -417,15 +556,15 @@ struct FeedbackFixDetail: View {
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
-            Text(feedback.explanation).font(.system(size: 13)).lineSpacing(2)
-                .foregroundStyle(.primary.opacity(0.85))
+            Text(feedback.explanation).font(Look.text(13)).lineSpacing(2)
+                .foregroundStyle(Look.ink)
                 .padding(.bottom, feedback.alternatives.isEmpty ? 0 : 9)
             ForEach(feedback.alternatives, id: \.wording) { alternative in
-                Rectangle().fill(.primary.opacity(0.1)).frame(height: 0.5)
+                Rectangle().fill(Look.line).frame(height: 1)
                 HStack(alignment: .firstTextBaseline, spacing: 12) {
-                    Text(alternative.wording).font(.system(size: 14))
+                    Text(alternative.wording).font(Look.text(14)).foregroundStyle(Look.ink)
                         .frame(maxWidth: .infinity, alignment: .leading)
-                    Text(alternative.explanation).font(.system(size: 11)).foregroundStyle(.secondary)
+                    Text(alternative.explanation).font(Look.text(11)).foregroundStyle(Look.secondary)
                         .multilineTextAlignment(.trailing).frame(maxWidth: 150, alignment: .trailing)
                 }
                 .padding(.vertical, 9)
@@ -434,7 +573,7 @@ struct FeedbackFixDetail: View {
         }
         .padding(.horizontal, 14).padding(.top, 12).padding(.bottom, feedback.alternatives.isEmpty ? 12 : 3)
         .frame(maxWidth: .infinity, alignment: .leading)
-        .background(.primary.opacity(0.045), in: RoundedRectangle(cornerRadius: 12, style: .continuous))
+        .background(Look.inset, in: RoundedRectangle(cornerRadius: 14, style: .continuous))
         .textSelection(.enabled)
         .fixedSize(horizontal: false, vertical: true)
     }
@@ -500,51 +639,30 @@ enum FeedbackInk {
     }
 }
 
+/// The review is opaque: it has to stay readable over any window.
 private struct FeedbackReadingSurface: ViewModifier {
-    var island = false
     var embedded = false
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.accessibilityReduceTransparency) private var reduceTransparency
     @Environment(\.colorSchemeContrast) private var contrast
-    private let shape = RoundedRectangle(cornerRadius: 24, style: .continuous)
+    private let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
 
     @ViewBuilder func body(content: Content) -> some View {
         if embedded { content }
-        else if island {
-            content.background(scheme == .dark ? Color(white: 0.065) : Color.white, in: shape)
+        else {
+            content.background(Look.ground, in: shape)
                 .overlay(shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.35 : 0.09), lineWidth: 0.5))
-        } else if reduceTransparency || contrast == .increased {
-            content.background(Color(nsColor: .windowBackgroundColor), in: shape)
-                .overlay(shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.3 : 0.09), lineWidth: 0.5))
-        } else if #available(macOS 26.0, *) {
-            content.background(Color(nsColor: .windowBackgroundColor).opacity(0.85), in: shape)
-                .glassEffect(.regular, in: shape)
-        } else {
-            content.background(.thickMaterial, in: shape)
-                .overlay(shape.strokeBorder(.primary.opacity(0.09), lineWidth: 0.5))
         }
     }
 }
 
-private struct FeedbackIconButtonStyle: ButtonStyle {
+struct FeedbackIconButtonStyle: ButtonStyle {
     @Environment(\.isEnabled) private var isEnabled
     var size: CGFloat = 28
+    var fill: Color = Look.card
+    var ink: Color = Look.ink
     func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 11, weight: .medium))
+        configuration.label.font(Look.text(11, .semibold)).foregroundStyle(ink)
             .frame(width: size, height: size)
-            .background(.primary.opacity(configuration.isPressed ? 0.1 : 0.04), in: RoundedRectangle(cornerRadius: 8))
-            .contentShape(RoundedRectangle(cornerRadius: 8)).opacity(isEnabled ? 1 : 0.3)
-    }
-}
-
-private struct FeedbackCommitButtonStyle: ButtonStyle {
-    @Environment(\.colorScheme) private var scheme
-    @Environment(\.isEnabled) private var isEnabled
-    func makeBody(configuration: Configuration) -> some View {
-        configuration.label.font(.system(size: 12, weight: .semibold))
-            .foregroundStyle(scheme == .dark ? Color.black : Color.white)
-            .padding(.horizontal, 16).frame(height: 34)
-            .background(scheme == .dark ? Color.white : Color(white: 0.12), in: RoundedRectangle(cornerRadius: 10))
-            .opacity(isEnabled ? (configuration.isPressed ? 0.78 : 1) : 0.4)
+            .background(fill.opacity(configuration.isPressed ? 0.7 : 1), in: Circle())
+            .contentShape(Circle()).opacity(isEnabled ? 1 : 0.3)
     }
 }

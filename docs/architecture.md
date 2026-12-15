@@ -81,27 +81,60 @@ signal; macOS does not acknowledge universal paste success.
 original text, `DictationSession` emits a synchronous callback that only enqueues
 analysis; output never awaits it. A second callback marks delivery complete,
 including clipboard restoration and any Return submission. `AppController`
-connects these callbacks to a separate `FeedbackController` and nonactivating
-`FeedbackPanelController`; feedback never changes dictation state or output.
+connects these callbacks to a separate `FeedbackController`, whose review is shown in the
+nonactivating island panel; feedback never changes dictation state or output.
 
 `FeedbackClient` sends a separate untrusted transcript message with fixed coaching
-instructions, a strict `FeedbackAnalysis` schema, and `gpt-6-luna` with low reasoning effort.
+instructions, a strict `FeedbackAnalysis` schema, and `gpt-6-luna` with low reasoning effort,
+or the same request to Claude (the chosen `ClaudeModel`, Sonnet 5.5 by default, low effort) when
+`FeedbackService` is `.anthropic`. Every request is built in the OpenAI chat shape; for Claude the transport turns
+it into a Messages API body (cached system prompt, `output_config.format` with `anyOf` in place
+of type lists, `fallbacks: "default"` except on Haiku) and turns the reply back into the chat shape, so the
+feedback, second-try and practice parsers are shared.
 It uses an ephemeral URLSession, `store: false`, a 60-second timeout, and no
 tools, redirects, or retries.
 Input above 40,000 characters is skipped. Truncated or invalid responses produce
 a quiet menu status. The output budget is 16,384 tokens. Feedback covers English only.
-The response has three parts: `corrections` (ranked, most important first, kept to
+The response has four parts: `corrections` (ranked, most important first, kept to
 eight), each quoting an exact source excerpt with a better wording, a plain-words reason,
-up to three labelled alternatives and a stable `LearningFocus`; `misheard` likely
-recognition errors, mapped to recognition issues that are never lessons; and `natural`,
-the whole dictation as `NaturalSentence` pairs of an exact excerpt and how a fluent
-speaker would say it. Pairs must quote the transcript in order; a malformed rewrite is
-dropped on its own without hiding the corrections. Duplicate corrections are removed.
-Lessons saved with a single `alternative` decode into the alternatives list. Only
-category IDs from prior reviews/saved lessons accompany the next dictation transcript,
-to help rank repeated mistakes, together with ephemeral text context when separately
-enabled. Explicit
-practice requests separately include the selected lesson and the submitted answer.
+up to three labelled alternatives, a stable `LearningFocus` and an optional `habit`;
+`misheard` likely recognition errors, mapped to recognition issues that are never counted;
+`natural`, the whole dictation as `NaturalSentence` pairs of an exact excerpt and how a
+fluent speaker would say it; and `used`, the habits the speaker got right. Pairs must quote
+the transcript in order; a malformed rewrite is dropped on its own without hiding the
+corrections, and a malformed habit loses its label without dropping its correction.
+Duplicate corrections are removed. Reviews are never written to disk.
+
+## Coach
+
+`Coach` owns what Voxa remembers about the speaker's English, as one `CoachDocument`.
+A `Habit` is a specific repeated mistake with a plain-words title and rule and up to five
+short examples. The model tags a correction with a habit from the list it was sent, or
+proposes a new one; an unknown id falls back to the slug of the title. A habit is shown
+once it has been corrected twice. Each reviewed dictation becomes a text-free
+`CoachRecord`: date, word count, length, mistake count, the habits that slipped and the
+habits used correctly. A dictation is recorded once it has both been delivered and
+reviewed; one with nothing analysable, such as another language, is not recorded.
+
+Every rule is a pure function of the document, so it can be checked without the app: the
+focus (the speaker's choice while open, else the habit that slips most), the last ten
+judged dictations of a habit, five clean in a row retiring it, a relapse reopening it,
+weekly mistakes per 100 words with a 50-word minimum, and four-week slip trends. Up to 16
+habit titles and rules, never examples, accompany the next feedback request.
+
+`Coach` applies changes on the main actor at once and writes behind them through
+`CoachStore`: one atomic 0600 file, `coach.json`, validated on load and save. Changes made
+before the history has loaded are queued. A failed write keeps the change in memory until
+Retry; history that cannot be opened is left untouched. `FeedbackController` defaults to an
+in-memory store, so only the app's composition root touches the disk.
+
+**Say it again** records through `DictationSession` with output overridden to none, which
+also skips nearby-text capture. `FeedbackController` adopts that recording as a second try
+instead of a new dictation, so the review survives it; `RetryClient` then compares both
+attempts against the fixes and returns one verdict per fix: fixed, still or skipped, with
+an exact excerpt of the second try. Excerpts that were never said are dropped. A cancelled
+or failed second try restores the first review. **Speak freely** uses the same output
+override and is otherwise an ordinary reviewed dictation. Second tries are never recorded.
 
 ### Automatic text context
 
@@ -132,88 +165,72 @@ capture; already-transmitted input cannot be recalled.
 See [feedback validation](english-feedback.md) for coaching quality checks.
 
 `FeedbackController` owns the findings array, request generation, presentation,
-and persistence. Delivery and recording IDs prevent premature or stale panels.
+and the second-try state. Delivery and recording IDs prevent premature or stale panels.
 New transcripts cancel earlier analysis; disabling and shutdown invalidate it.
-⌘S saves all lessons in one atomic write, excluding recognition issues; Esc clears
-the review without saving lesson excerpts. Automatic progress is independent of ⌘S/Esc. Failed writes retain the review, and
-a late save cannot dismiss a newer generation. Neither path changes inserted text.
+⌘S and Esc both close the review. Nothing is saved by hand, and progress is independent
+of either. Neither changes inserted text.
 
 `FeedbackReviewView` shows the top four fixes as You said → Better rows. `FeedbackPairText`
 marks the changed words on each side with a token diff, joining adjacent changes into one
-mark. Repeated mistakes come from `LearningProgress` category counts. The natural version
+mark. A fix whose habit is the coach's current focus carries a tag. The natural version
 shows as text or, with `showsComparison` (⌘D), as sentence pairs; `FeedbackSpeech` reads
 it with `AVSpeechSynthesizer` on the Mac. A dictation with no fixes still opens a review
 when its natural version differs. The current transcript and natural version stay in memory
-and never enter saved lessons. `FeedbackFixDetail` and the `FeedbackPairText` styling are
-shared with the learning window.
+and are never written to disk. `FeedbackPairText` styling and the `Look` palette are
+shared with the Coach window and practice.
 Feedback has no automatic dismissal timer and does not close when clicking elsewhere.
-A review stays visible until an explicit Close or Got it action, or a
+A review stays visible until an explicit Close or Done action, or a
 recording/practice lifecycle transition. Explicit closing clears the current review
 so later delivery and idle callbacks cannot reopen it. Retired auto-close preference
 keys are ignored when loading and omitted when saving preferences.
 
-`CorrectionStore` is an actor that stores a versioned JSON file in Application
-Support/Voxa. A failed load blocks mutations to protect unreadable data. Only
-explicitly accepted lessons reach disk; full transcripts and practice answers do
-not. `LearningProgressStore` separately persists bounded, versioned metadata for up
-to 200 reviews: ID, date and unique mistake/suggestion categories. Score and level fields
-from older files are ignored on load, and reviews that only held a score are dropped. `LearningProgress` queues serial writes,
-deduplicates recording IDs, protects corrupt files, and offers retry and clear.
-Recording progress requires validated analysis plus the delivery callback; it never
-waits on lesson acceptance. Failed progress writes do not hide feedback. Disabling
-cancels pending analysis, while already queued metadata writes finish. Shutdown
-waits for local writes, never for the feedback service. Files use mode 0600 and
-atomic replacement; application-support directories are created with mode 0700.
+Storage is described under [Coach](#coach). Recording a dictation requires validated
+analysis plus the delivery callback. Failed progress writes do not hide feedback. Disabling
+cancels pending analysis, while already queued writes finish. Shutdown waits for those
+writes, never for a stalled feedback request.
 
 Existing v1 preferences default a missing `englishFeedbackEnabled` to false.
 A custom transcription endpoint (OpenAI or Mistral) requires an explicit `VOXA_OPENAI_FEEDBACK_URL`
 (HTTPS, or HTTP loopback for fixtures), avoiding an implicit fallback to OpenAI.
 
-## Small practice and reviews
+## Two-minute practice
 
-`PracticeController` owns a separate, explicitly opened interaction: repeat a supplied
-sentence, then produce a new example. Short reviews start directly at the new-example
-step, using up to three due saved patterns. It has no transcript-output dependency.
-`AppController` shares one `AudioRecorder` between dictation and practice, prevents
-opening practice until dictation/clipboard cleanup completes, suspends feedback panels
-and normal dictation shortcuts while practice is open, and leaves the recording overlay hidden
-only after microphone cleanup. Window close, sleep and quit cancel practice; generation
-checks discard late permission, transcription and evaluator completions. Capture is
-capped at 40 seconds. Typed practice bypasses microphone permission and transcription.
+`PracticeSession` owns a separate, explicitly opened interaction on one habit. It has no
+transcript-output dependency. `AppController` shares one `AudioRecorder` between dictation
+and practice, prevents opening practice until dictation/clipboard cleanup completes,
+suspends feedback panels and normal dictation shortcuts while practice is open, and leaves
+the recording overlay hidden only after microphone cleanup. Window close, sleep and quit
+cancel practice; generation checks discard late permission, transcription and checking
+completions. Capture is capped at 30 seconds. Typed answers bypass microphone permission
+and transcription.
 
-`PracticeClient` shares the feedback endpoint and ephemeral transport, using a smaller
-strict schema and a 2,048-token output budget. It checks only the chosen pattern, grounds
-success in an answer excerpt, rejects exact copied examples in the new-sentence step,
-and abstains on uncertainty. It cannot judge pronunciation from transcribed text. API
-keys stay scoped to the request workflow. No original dictation, screen context, other
-lessons or practice history accompany the request.
+`PracticeClient` shares the feedback endpoint and ephemeral transport with two strict
+schemas. One request writes five exercises from the habit's title, rule and examples:
+sentences to say correctly, correct sentences to change so that they need the rule, and one
+small situation. Malformed or repeated exercises are dropped, and fewer than three is a
+failure. Each answer is checked in a second request as right, almost or unclear; "almost"
+always carries a corrected version, falling back to the exercise's known answer. It cannot
+judge pronunciation from transcribed text. No dictation, nearby text or other habit
+accompanies these requests.
 
-`PracticeHistory` serializes metadata-only writes through `PracticeHistoryStore` with
-the same atomic-file/0600/load-failure protections as other stores. Up to 500 primary
-lesson records contain IDs, attempts, streak and review dates, never answers/audio.
-One scheduling observation is committed per lesson interaction; a retry during that
-interaction prevents a later correction from boosting a success streak. Only new-sentence
-success/retry affects scheduling; repetition, uncertainty, off-topic answers and skips
-do not. Saved paired alternatives do not reschedule their primary correction. Intervals
-are 1/3/7/14/30 days, with one day after retry, and early repeated practice cannot advance
-them. Due selection groups duplicate patterns and respects their latest spacing.
-Practice results never enter `LearningProgress`. Deleting
-lessons queues removal of their review records and cancels an affected active exercise.
+An unclear answer is never counted, and a later success is never "first try". A session
+with at least one answer adds one date to the coach's practice log, also when left early.
+Practice does not change a habit's clean run or the dictation records.
 
 ## Settings, credentials, and permissions
 
-`SettingsViews` presents General, Shortcuts, Privacy, and API Key inside a native navigation
-sidebar. `GeneralSettingsView` manages microphone, Accessibility, and Input Monitoring
+`SettingsViews` presents General, Shortcuts, Privacy, and API Keys beside a sidebar of capsule rows,
+in the same `Look` as the Coach window: each page is a display title over white `SettingsCard`s. `GeneralSettingsView` manages microphone, Accessibility, and Input Monitoring
 access without starting a recording. Model, output, recording limit, English feedback, and nearby-text switches
 live in the menu bar. `PrivacySettingsView` keeps app exclusions inline beside data
 details; shortcut editing has a single home in Shortcuts. Settings
 page content is bounded to the available space beneath the heading so scrolling
 reaches the final rows at every supported window size.
-`EnglishLearningView` switches between Repeat mistakes, Saved fixes and Practice in one
-centered column. `LearningLibrary` pairs `LearningProgress` category counts with the
-newest saved fixes in each category, so examples come from lessons the user kept and
-progress still stores no dictated text. These views use the existing controllers and
-stores; search never alters history.
+`CoachViews` draws the Coach window: Today, Habits and Progress in one centered column,
+read straight from the `Coach` document, so search only filters. `Look` holds the shared
+palette, the capsule controls and the bundled Bricolage Grotesque headline face, which is
+registered for the process on first use and falls back to the bold system font.
+`PracticeSessionView` uses the same pieces on a stage that is dark in both appearances.
 Shortcut capture stops when leaving its settings pane or deactivating the app.
 
 `PreferencesStore` validates and saves one versioned UserDefaults value under

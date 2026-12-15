@@ -24,50 +24,55 @@ translucent material on earlier versions. Audio cues mark recording events.
 Choose **Model**, **Output**, and **Max Recording** directly in the menu bar.
 Changes made during dictation apply to the next recording.
 
-## Learn from your everyday English
+## An English coach in your dictation
 
-Turn on **English coaching** to get feedback after dictation. Your words are
+Turn on **English feedback** to get coaching after dictation. Your words are
 pasted as dictated; suggestions appear separately for you to review.
 
 - **See what's wrong at a glance.** Each fix shows what you said next to a better
-  way to say it, with only the changed words marked. Mistakes you repeat are flagged,
-  and words that speech recognition misheard aren't counted against you.
+  way to say it, with only the changed words marked. Words that speech recognition
+  misheard aren't counted against you.
 - **Hear it said naturally.** Read your whole dictation rewritten the way a fluent
   speaker would say it, compare it sentence by sentence with ⌘D, or listen to it.
-- **Make it stick.** **Got it** (⌘S) saves the fixes as lessons. Practise a saved
-  lesson by speaking or typing, or revisit patterns in a one-minute review.
-- **Follow your progress.** See which mistakes you keep repeating.
+- **Say it again.** Press ⌘R and say the same thing once more. Nothing is pasted, and
+  the review shows which fixes landed and which is still there.
+- **Work on one habit at a time.** Voxa names the mistakes you repeat, such as “Word
+  order in questions”, and picks one as your focus. Five clean dictations in a row and
+  you move on to the next.
+- **Practise for two minutes.** Five short spoken exercises on your focus habit, each
+  checked as you answer.
+- **See whether you're improving.** Mistakes per 100 words, week by week, and each
+  habit's trend.
 
-<img src="assets/screenshots/english-feedback.png" alt="Voxa English feedback showing four fixes as You said → Better pairs, two marked as repeated mistakes, a misheard-word note, and the whole dictation said more naturally beside them" width="760">
+<img src="assets/screenshots/english-feedback.png" alt="Voxa English feedback showing four fixes as You said → Better pairs, one tagged as the focus habit, a misheard-word note, and the whole dictation said more naturally beside them, with Say it again and Done buttons" width="760">
 
 *Voxa’s feedback panel, shown with sample text.*
 [See a practice example](assets/screenshots/english-practice.png).
 
 Feedback opens in the same floating panel after your text is delivered. It stays
-open until you close it, save it, or start a new recording; clicking elsewhere
-leaves it open. **English Learning → Show Latest Feedback** reopens the latest
+open until you close it or start a new recording; clicking elsewhere
+leaves it open. **Coach → Show Latest Feedback** reopens the latest
 available review.
 
-Enable **English Learning → English feedback** in the menu bar.
+Enable **Coach → English feedback** in the menu bar.
 
 ## Your Mac workspace
 
-- **Focused Settings.** A searchable native sidebar organizes **General**, **Shortcuts**,
-  **Privacy**, and **API Key**. General manages Mac permissions. Privacy contains
-  nearby-text app exclusions and data details; everyday dictation and English
-  Learning controls are in the menu bar.
-- **What you keep getting wrong.** Open **English Learning → Lessons & Progress…**
-  to see your repeated mistakes, each with your latest saved example as a You said →
-  Better pair. **Saved fixes** lists everything you kept, with search, and **Practice**
-  runs the one-minute review.
-- **Fits your screen.** The learning window resizes, and the floating review grows
+- **Coach.** Open **Coach → Open Coach…** for **Today** (your focus habit, practice and
+  a topic to speak freely about), **Habits** (every habit with its last ten dictations,
+  examples and search) and **Progress**.
+- **Focused Settings.** In the same look, a searchable sidebar organizes **General**, **Shortcuts**,
+  **Privacy**, and **API Keys**. General manages Mac permissions. Privacy contains
+  nearby-text app exclusions and data details; everyday dictation and coaching
+  controls are in the menu bar.
+- **Fits your screen.** The Coach window resizes, and the floating review grows
   with its contents and scrolls when needed. Views follow the system light or dark
   appearance and accessibility preferences.
 
-<img src="assets/screenshots/english-learning.png" alt="Voxa English Learning listing repeated mistakes as You said → Better pairs with how often each happened" width="900">
+<img src="assets/screenshots/english-learning.png" alt="Voxa Coach showing the focus habit Word order in questions with an example, three of five clean dictations in a row, a practise button, a topic to speak freely about, and the habits up next" width="900">
 
-*The learning window, shown with sample fixes.*
-[See Settings → General](assets/screenshots/settings.png).
+*The Coach window, shown with sample habits.*
+[See Settings → Shortcuts](assets/screenshots/settings.png).
 
 ## Get started
 
@@ -90,8 +95,10 @@ Follow the [installation guide](docs/usage.md#install), then:
 | --- | --- |
 | Start / Stop dictation | **Option + F** |
 | Finish & Send while recording in Autopaste mode | **Option + G** |
-| Save every lesson in the visible feedback review and close it | **Command + S** |
-| Discard a recording or close feedback without saving lessons | **Esc** |
+| Say it again while a feedback review is open | **Command + R** |
+| Compare your sentences with the natural version | **Command + D** |
+| Close the feedback review | **Command + S** |
+| Discard a recording or close feedback | **Esc** |
 
 Change these in **Settings → Shortcuts**: click a key combination, press your
 replacement, and release the keys to save it. Feedback displays the configured
@@ -102,14 +109,14 @@ shortcuts.
 Audio is sent to OpenAI for transcription, or to Mistral when the Voxtral model is
 selected. English coaching is off by default;
 when enabled, it also sends your dictated text for feedback, with additional API
-usage. Practice sends the selected lesson and your answer for feedback; spoken
-answers also use transcription. Nearby-text context is off by default. When
+usage. Saying it again sends both attempts for comparison. Practice sends the habit,
+its short examples and your answer; spoken answers also use transcription. Nearby-text context is off by default. When
 enabled, it sends an excerpt from the active app to help feedback fit your work;
 you can exclude apps in **Settings → Privacy**.
 
 Your API keys are stored in macOS Keychain. Voxa doesn’t save an audio or full-dictation
-history to disk; saved lessons, learning progress, and review timing are stored
-on your Mac.
+history to disk. Your coach keeps habit names, a few short corrected excerpts for each,
+and text-free progress counts on your Mac.
 [Usage and privacy details](docs/usage.md#audio-and-data).
 
 ---
@@ -118,3 +125,4 @@ on your Mac.
 [Architecture](docs/architecture.md) · [MIT License](LICENSE)
 
 Bundled sounds are [CC0](Sources/Voxa/Resources/Sounds/Zen/LICENSE-AUDIO).
+The headline font, Bricolage Grotesque, is under the [SIL Open Font License](Sources/Voxa/Resources/Fonts/OFL.txt).

@@ -125,7 +125,7 @@ final class DynamicIslandController {
         guard !closed, !suspended else { return .hidden }
         return IslandPresentation.resolve(activity: model.phase.islandActivity,
             feedbackVisible: feedback.panelVisible, awaitingFeedback: model.awaitingFeedback,
-            isAnalyzing: feedback.isAnalyzing)
+            isAnalyzing: feedback.isAnalyzing, reviewHeld: feedback.holdsReviewForRetry)
     }
 
     private func scheduleUpdate() {

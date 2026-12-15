@@ -262,6 +262,7 @@ iconutil -c icns "$ICONSET_DIR" -o "$ICON_PATH"
 
 cp "$BUILT_EXECUTABLE" "$APP_EXECUTABLE"
 cp -R "$ROOT_DIR/Sources/Voxa/Resources/Sounds" "$APP_RESOURCES_DIR/Sounds"
+cp -R "$ROOT_DIR/Sources/Voxa/Resources/Fonts" "$APP_RESOURCES_DIR/Fonts"
 chmod +x "$APP_EXECUTABLE"
 
 cat > "$INFO_PLIST_PATH" <<'EOF'

@@ -27,14 +27,6 @@ private struct IslandTestAnalyzer: FeedbackAnalyzing {
             natural: [.init(said: transcript, natural: "Yesterday I was at the office.")])
     }
 }
-private actor IslandTestLessons: CorrectionStoring {
-    func load() -> [SavedCorrection] { [] }
-    func save(_ lessons: [SavedCorrection]) {}
-}
-private actor IslandTestProgress: LearningProgressStoring {
-    func load() -> [LearningRecord] { [] }
-    func save(_ records: [LearningRecord]) {}
-}
 private enum IslandCheckError: Error { case missingPanel, missingScreen }
 
 @MainActor
@@ -61,8 +53,7 @@ enum DynamicIslandControllerChecks {
     }
 
     private static func makeFeedback(gate: IslandAnalysisGate? = nil) -> FeedbackController {
-        let feedback = FeedbackController(client: IslandTestAnalyzer(gate: gate),
-            store: IslandTestLessons(), progressStore: IslandTestProgress())
+        let feedback = FeedbackController(client: IslandTestAnalyzer(gate: gate))
         feedback.setEnabled(true)
         return feedback
     }
@@ -230,12 +221,13 @@ enum DynamicIslandControllerChecks {
         try await Task.sleep(for: .milliseconds(100))
         let reviewFrame = panel.frame
         try expectBottomPlacement(panel)
-        let fixRow = CGPoint(x: 100, y: reviewFrame.height - 86)
+        // The first fix sits below the header and the card's column labels.
+        let fixRow = CGPoint(x: 100, y: reviewFrame.height - 115)
         click(panel, at: fixRow)
         try await waitFor { panel.frame.height > reviewFrame.height + 10 }
         try await Task.sleep(for: .milliseconds(100))
         try expectBottomPlacement(panel)
-        click(panel, at: CGPoint(x: 100, y: panel.frame.height - 86))
+        click(panel, at: CGPoint(x: 100, y: panel.frame.height - 115))
         try await waitFor { panel.frame == reviewFrame }
         await feedback.shutdown()
     }

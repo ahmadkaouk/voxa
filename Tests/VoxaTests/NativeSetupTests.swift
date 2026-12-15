@@ -374,6 +374,47 @@ enum NativeSetupChecks {
         }
     }
 
+    /// All keys live in one item: read once, older per-key items copied in once, failures retried.
+    static func keychainBundle() async throws {
+        final class Items: @unchecked Sendable {
+            var stored: [String: String] = ["OPENAI_API_KEY": "sk-openai", "MISTRAL_API_KEY": "mistral"]
+            var reads: [String] = []
+            var failing: String?
+        }
+        let items = Items()
+        let bundle = KeychainBundle(read: { account in
+            items.reads.append(account)
+            if account == items.failing { throw KeychainError.access(errSecAuthFailed) }
+            return items.stored[account]
+        }, write: { account, value in items.stored[account] = value })
+        // A refused legacy read leaves nothing written, so the copy is tried again.
+        items.failing = "MISTRAL_API_KEY"
+        do { _ = try bundle.value(for: "OPENAI_API_KEY"); try unitExpect(false) } catch KeychainError.access { }
+        try unitExpect(items.stored[KeychainBundle.account] == nil)
+        items.failing = nil; items.reads = []
+        try unitEqual(try bundle.value(for: "OPENAI_API_KEY"), "sk-openai")
+        try unitEqual(items.reads, [KeychainBundle.account] + KeychainBundle.legacyAccounts)
+        // Later reads and other keys come from memory: no further Keychain access this launch.
+        items.reads = []
+        try unitEqual(try bundle.value(for: "MISTRAL_API_KEY"), "mistral")
+        let missing = try bundle.value(for: "ANTHROPIC_API_KEY")
+        try unitExpect(missing == nil)
+        try unitExpect(items.reads.isEmpty)
+        // Saving rewrites the one item; older items are left as they were.
+        try bundle.set("sk-ant", for: "ANTHROPIC_API_KEY")
+        let saved = try JSONDecoder().decode([String: String].self, from: Data(items.stored[KeychainBundle.account]!.utf8))
+        try unitEqual(saved, ["OPENAI_API_KEY": "sk-openai", "MISTRAL_API_KEY": "mistral", "ANTHROPIC_API_KEY": "sk-ant"])
+        try unitEqual(items.stored["OPENAI_API_KEY"], "sk-openai")
+        // A new launch reads only the single item.
+        items.reads = []
+        let next = KeychainBundle(read: { items.reads.append($0); return items.stored[$0] }, write: { items.stored[$0] = $1 })
+        try unitEqual(try next.value(for: "ANTHROPIC_API_KEY"), "sk-ant")
+        try unitEqual(items.reads, [KeychainBundle.account])
+        // The provider stores route through the bundle.
+        let store = Keychain(provider: .anthropic, bundle: next)
+        try unitEqual(try await store.value(source: "keychain"), "sk-ant")
+    }
+
     static func nativeKeychainRoundTrip() async throws {
         // Exercise Security itself using a unique, disposable item. Never touch the Voxa key.
         let service = "com.voxa.tests.\(UUID().uuidString)"
@@ -402,6 +443,7 @@ enum NativeSetupChecks {
         ("setup: save failure recovery and clean install", saveFailureRecovery),
         ("setup: credential sources, denied access and worker isolation", credentialSourcesAndErrors),
         ("setup: native Keychain add/read/update with disposable item", nativeKeychainRoundTrip),
+        ("setup: all API keys in one Keychain item, copied in once and read once", keychainBundle),
     ]
 }
 
@@ -417,6 +459,7 @@ final class NativeSetupTests: XCTestCase {
     func testSaveFailureRecovery() async throws { try await NativeSetupChecks.saveFailureRecovery() }
     func testCredentialSourcesAndErrors() async throws { try await NativeSetupChecks.credentialSourcesAndErrors() }
     func testNativeKeychainRoundTrip() async throws { try await NativeSetupChecks.nativeKeychainRoundTrip() }
+    func testKeychainBundle() async throws { try await NativeSetupChecks.keychainBundle() }
 }
 #endif
 #endif

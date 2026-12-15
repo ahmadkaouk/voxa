@@ -8,7 +8,8 @@ Voxa is currently built from source. You'll need:
 
 - **macOS 13 or later.**
 - **Swift 6.0 or later**, provided by Xcode or the Xcode Command Line Tools.
-- **An OpenAI API key and an internet connection** for transcription.
+- **An OpenAI API key and an internet connection** for transcription and English feedback.
+  To transcribe with Mistral's Voxtral instead, you also need a **Mistral API key**.
 
 Check your compiler with `swift --version`. If the developer tools are missing,
 install them with `xcode-select --install`.
@@ -28,8 +29,9 @@ and quit Voxa first. The installer preserves a signed backup of the previous app
 
 ### Set up Voxa
 
-1. Open Voxa from the menu bar and choose **Settings… → API Key**. Save your OpenAI API
-   key; Voxa stores it in macOS Keychain.
+1. Open Voxa from the menu bar and choose **Settings… → API Keys**. Save your OpenAI API
+   key, and your Mistral API key if you'll transcribe with Voxtral. Voxa stores both in
+   macOS Keychain.
 2. Open **Settings → General** and allow the permissions needed for the features you use:
 
    | Permission | Used for |
@@ -59,10 +61,13 @@ Missing permissions also have **Enable…** actions in Voxa's menu.
 
 Choose the transcription model, output mode, and recording limit directly from
 the menu bar's **Model**, **Output**, and **Max Recording** menus. Feedback and
-nearby-text switches are under **English Learning**. Missing permissions have
+nearby-text switches are under **Coach**. Missing permissions have
 **Enable…** actions in the menu bar that open macOS System Settings.
 
-Settings contains **General** for permissions, **Shortcuts**, **Privacy**, and **API Key**.
+Settings contains **General** for permissions, **Shortcuts**, **Privacy**, and **API Keys**.
+The **Model** menu offers GPT-Transcribe and GPT-4o Mini Transcribe (OpenAI) and
+Voxtral Small Transcribe 3 (Mistral). Voxtral uses your Mistral key; English feedback
+and practice checks always use your OpenAI key.
 Change shortcuts in **Settings… → Shortcuts**.
 Click the displayed key combination to record a replacement; release the keys to save.
 Start / Stop, Finish & Send, Save feedback and Cancel / Close are configurable.
@@ -120,116 +125,133 @@ you replace it with another dictation or quit Voxa.
 
 ## Audio and data
 
-### English learning
+### English coach
 
-Enable **English Learning → English feedback** in the menu bar for
-background English coaching. Dictation is inserted normally and never rewritten;
-feedback failures do not interrupt it.
+Enable **Coach → English feedback** in the menu bar for background English coaching.
+Dictation is inserted normally and never rewritten; feedback failures do not interrupt it.
 
 Feedback covers your English only: grammar, word choice and natural phrasing. It never
 judges or completes what you explain, and it keeps technical terms as you said them.
 The review is built to read in a few seconds:
 
-- The title counts the top fixes (at most four) and how many you've made before.
+- The title counts the top fixes (at most four) and says how many belong to your focus habit.
 - Each fix is one **You said → Better** row. Unchanged words are grey, wrong words are
-  struck through in red, and better words are bold green. A mistake you've made in
-  earlier reviews carries a small amber **4th time** badge.
+  struck through in red, and better words sit under a lime highlighter. A fix that belongs
+  to the habit you are working on carries a **Your focus** tag.
 - Click a row for a one-line reason in plain words and, for important fixes, two or
   three other ways to say it, each labelled (“more precise”, “casual, shorter”).
 - **+ N smaller fixes** shows the rest, most important first.
 - Words that speech recognition probably misheard (for example “O and squared” for
   “O of n squared”) appear in one grey **Not counted** line, never as mistakes.
-- **Said more naturally** sits beside the fixes and rewrites the whole dictation the way a
-  fluent speaker would say it out loud: same ideas, same order, rewritten from scratch where
-  needed. Opening a fix never pushes it out of view. **Compare** (⌘D) shows each of your
-  sentences struck through above its natural version; **Clean** switches back.
-- The footer says how many fixes **Got it** saves to your lessons.
-  **Listen** reads the natural version with the system voice, on this Mac.
+- **Said more naturally** sits on the dark card beside the fixes and rewrites the whole
+  dictation the way a fluent speaker would say it out loud: same ideas, same order,
+  rewritten from scratch where needed. Opening a fix never pushes it out of view.
+  **Compare** (⌘D) shows each of your sentences struck through above its natural version;
+  **Clean** switches back. **Listen** reads the natural version with the system voice,
+  on this Mac.
 
 A dictation with no mistakes still gets a review when the natural version differs, and
-none when it is already natural. Reviews are 460 points wide, follow the system light or
-dark appearance, and grow before scrolling while the footer stays visible.
+none when it is already natural. Reviews follow the system light or dark appearance and
+grow before scrolling while the footer stays visible.
 
-The panel appears after delivery without taking focus and stays open until you close
-or save it. It has no countdown and does not disappear when you move the pointer or
-click elsewhere. Starting a new recording hides the current review; **English Learning →
-Show Latest Feedback** reopens an available review until another transcript replaces it.
-A failed save keeps the review open for retry.
+The panel appears after delivery without taking focus and stays open until you close it.
+It has no countdown and does not disappear when you move the pointer or click elsewhere.
+Starting a new recording hides the current review; **Coach → Show Latest Feedback**
+reopens an available review until another transcript replaces it.
 
-- **Got it / ⌘S:** save the fixes as lessons, then close. Misheard words are excluded.
-  ⌘S also closes a review with nothing to save.
-- **Close / Esc:** close without saving lessons. Local progress remains available.
+- **Say it again / ⌘R:** record the same idea once more. Nothing is pasted or copied. The review
+  stays on screen while you speak, so you can read from it. Finish with **Stop and check** or your
+  dictation shortcut; the panel then shows, for example, **3 of 4 fixed**:
+  a check on each fix that landed, **Still there** with a new You said → Better pair for
+  one that did not, and **Not said this time** for a part you left out. The dark card shows
+  your second try with the fixed words highlighted; ⌘D switches to the natural version.
+  Cancelling the recording brings the first review back unchanged. A second try is
+  practice: it is never counted in your progress.
+- **Done / ⌘S** and **Close / Esc:** close the review. There is nothing to save by hand;
+  your coach has already noted the habits in it.
 - **Compare / ⌘D:** show or hide the sentence-by-sentence comparison. It only acts while
   a review with a natural version is open.
 
 These are the default shortcuts. Customize them in **Settings → Shortcuts**;
 the feedback buttons show your current combinations. Click a combination, press
 the new keys, and release them to save. Escape can be assigned to Cancel / Close.
+While feedback is visible these keys act on it; otherwise they pass through normally,
+and plain S, D and R always type normally. During recording, Esc discards the recording
+before transcription and output. Global shortcuts require Accessibility access.
 
-- **English Learning → Lessons & Progress…:** see the mistakes you repeat, review,
-  practise or delete saved fixes, and clear the mistake history separately.
-- **Practice this** on a saved fix or a repeated mistake: say the improved version, then try the pattern in a
-  new sentence. Use **Record answer → Stop & check**, or **Type instead**. Recording
-  stops automatically at 40 seconds. Each answer gets one short response about the
-  target pattern. Practice never pastes or changes the last dictation. An unsaved
-  review stays available while you practise.
-- **English Learning → One-minute Review…:** revisit up to three due patterns
-  from saved lessons, with recurring grammar errors first. Examples stay hidden until
-  requested. Skip freely; no reminders or daily requirements. New examples must use
-  the pattern, not simply repeat the supplied wording.
+#### Habits and your focus
 
-Successful reviews return after 1, 3, 7, 14 and then 30 days. A retry brings the pattern
-back the next day; immediate repeats do not advance the interval. Recognition
-uncertainty and skipped exercises do not count as mistakes. Practice is kept separate
-from the mistake history.
+Your coach names the specific mistakes you repeat, in plain words: “Word order in
+questions”, “Missing a / the”. A mistake becomes a habit once it has been corrected twice.
+A later dictation is judged for a habit only when it had the chance to show it: a slip
+when it was corrected, clean when you got it right.
 
-Progress tracks up to 200 recent reviews automatically while feedback is enabled.
-Repeated mistakes are counted by category, once per review; the counts are not a
-mastery percentage.
+One habit is your **focus**: the one that slips most, unless you choose another with
+**Make it my focus**. Five clean dictations in a row retire a habit and the next one takes
+over. A retired habit that slips again comes back.
 
-The English Learning window uses the same You said → Better rows as the review. Switch
-pages at the top of the window:
+Open **Coach → Open Coach…**:
 
-- **Repeat mistakes:** what you keep getting wrong, most repeated first, with your latest
-  saved example and how many reviews it came up in. Click a row for the reason, other
-  ways to say it, earlier examples and **Practice this**.
-- **Saved fixes:** every fix you kept with **Got it**, newest first. Click one for its
-  reason, alternatives, **Practice this** and **Delete**. The search field matches
-  wording, reasons and categories, and opens this page.
-- **Practice:** start the one-minute review and see which fixes are due next.
+- **Today:** your focus with its latest example and rule, how many clean dictations in a
+  row you have out of five, and **Practise · 2 min**. **Speak freely** offers a topic to
+  talk about for a minute: it records like a dictation, pastes nothing, and ends in a
+  normal review. **Up next** lists the habits that follow.
+- **Habits:** every habit as a You said → Better row with its last ten judged dictations
+  (filled is clean, hollow is a slip). Click one for the rule, your latest examples,
+  **Practise this** and **Make it my focus**. Retired habits are listed under **Fixed**.
+  The search field matches habit names, rules and examples. **Clear coach history…**
+  removes everything the coach has kept.
+- **Progress:** mistakes per 100 words for the last eight weeks, minutes spoken and
+  practice sessions this week, habits fixed, and each habit's slips per 1,000 words for
+  the last four weeks against the four before. A week needs at least 50 words to show a rate.
 
-**More** in the toolbar deletes all saved fixes or clears the mistake history.
+#### Two-minute practice
+
+**Practise · 2 min**, **Practise this** or **Coach → Practise Now** opens five short spoken
+exercises on one habit: say a sentence with the mistake in it the right way, change a
+correct sentence so that it needs the rule (“Turn it into a question”), and answer a small
+situation. Press **Space** to answer out loud and again to stop, or choose **Type instead**.
+Recording stops by itself after 30 seconds. Each answer is **Right**, **Almost** with a
+You said → Better pair and one reason, or not judged when it could not be understood.
+**Show a hint** gives the first words; **Skip** moves on. The last screen shows how many
+you got right first try and the habit's record in your real dictations.
+
+Practice never pastes, never changes your last dictation, and does not move a habit's
+clean run: only real dictations do. Dictation is paused while the practice window is open.
 
 Settings also has a sidebar search. Search for a page or a control, such as
 “excluded apps”, “shortcuts” or “Keychain”, then choose the matching page.
 
-A failed save keeps the review open. While feedback is visible, ⌘S saves it,
-Esc closes it and ⌘D toggles the comparison. During recording, Esc discards the recording before transcription
-and output. Outside these contexts, the shortcuts pass through normally. Plain
-S and D always type normally. Global shortcuts require Accessibility access.
-
 Feedback is off by default. Enabling it sends transcript text in an additional
-OpenAI request using the same API key, with additional usage cost. It uses
-`gpt-6-luna` with low reasoning effort and requests `store: false`, which does
-not guarantee zero provider retention; see [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data).
-Only accepted excerpts, suggestions, explanations, dates, and practice prompts
-are stored in `~/Library/Application Support/Voxa/corrections.json`. Automatic
-progress stores only review IDs, dates and mistake categories in
-`~/Library/Application Support/Voxa/learning-progress.json`. Older files that also hold
-scores and levels still load; those fields are ignored. Only category IDs, not saved lesson excerpts,
-are reused from learning history for later dictation feedback. Explicit practice sends the
-selected lesson and answer to the feedback service; speaking also sends audio to the
-configured transcription service. Both incur additional API usage. Audio and answers
-stay in memory and are cleared when practice closes; they are not written to history.
-`~/Library/Application Support/Voxa/practice-history.json` stores up to 500 lesson IDs,
-attempt IDs, counts and review dates. Deleting a saved lesson also removes its review
-timing. Unsaved lessons and paired-alternative practice do not reschedule the saved
-primary correction. Disabling feedback cancels pending requests and clears
-unsaved findings; saved lessons and existing progress remain until deleted.
+request, with additional usage cost, to the service chosen under **Settings → API Keys →
+English feedback**: OpenAI (`gpt-6-luna`, low reasoning effort, `store: false`, which does
+not guarantee zero provider retention; see [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data))
+or Claude through Anthropic's Messages API with your Anthropic API key, at low effort, using the
+model chosen there: Sonnet 5.5 (the default), Haiku 5.5 or Opus 5.5. With Sonnet and Opus, a request
+Claude declines on safety grounds is re-run on Anthropic's recommended fallback model; Haiku has none. The choice applies to reviews, Say it again and practice; transcription
+still uses the **Model** menu, since Claude doesn't transcribe audio. When a service refuses,
+for example over an empty credit balance, its own reason is shown under **Coach** in the menu.
+Each feedback request also carries the names and rules of up to 16 of your habits, so
+the same mistake is recognised again; their examples are not sent. **Say it again** sends
+both attempts and the fixes in one more request. Practice sends the habit, its examples
+and your answer; speaking also sends audio to the configured transcription service. All
+of these incur additional API usage. Audio, reviews, second tries and practice answers
+stay in memory and are never written to disk.
+
+The coach keeps one file, `~/Library/Application Support/Voxa/coach.json`: each habit's
+name, rule and up to five short examples (the few words that were corrected, never a whole
+dictation), and for each reviewed dictation its date, word count, length, number of
+mistakes and the habits it touched, for up to 3,000 dictations. Nothing from nearby text
+is kept. Disabling feedback cancels pending requests and clears the open review; what the
+coach has kept remains until you choose **Clear coach history…**.
+
+Earlier versions saved lessons in `corrections.json`, mistake categories in
+`learning-progress.json` and review timing in `practice-history.json`. Voxa no longer
+reads or writes these files and leaves them where they are; you can delete them.
 
 ### Automatic text context
 
-Enable **English Learning → Use Nearby Text Automatically** in the menu bar
+Enable **Coach → Use Nearby Text Automatically** in the menu bar
 to give English feedback more background while you work. It is off by default,
 including after upgrading. English feedback must also be enabled.
 
@@ -259,16 +281,16 @@ in-progress capture and cancels pending feedback that used context; a request
 already sent cannot be recalled. Practice never captures context.
 
 The **Privacy** page keeps app exclusions and sending, storage, and practice
-details together. Open **English Learning → Lessons & Progress…** in the menu
-bar for your repeated mistakes, saved fixes and practice.
+details together. Open **Coach → Open Coach…** in the menu bar for your habits,
+progress and practice.
 
 ### Dictation data
 
 Voxa records audio locally and sends the completed recording to OpenAI for
-transcription. **Transcription requires internet access.**
+transcription, or to Mistral when the Voxtral model is selected. **Transcription requires internet access.**
 
 The app holds recordings and the latest transcript in memory; it does not save
-an audio or full-transcript history to disk. Explicitly saved English lessons and text-free learning progress
+an audio or full-transcript history to disk. Your coach's habits, their short examples and text-free progress
 are persisted. API keys entered in the app are stored
 in macOS Keychain, and preferences are saved locally. See the
 [architecture guide](architecture.md) for details about data handling and

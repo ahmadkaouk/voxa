@@ -152,8 +152,10 @@ final class DictationSession: ObservableObject {
     }
 
     /// Enter starting before permission/credential work, so stop requests cannot be lost.
+    /// `output` overrides where this one recording goes; practice recordings pass `.none`, which
+    /// also skips nearby-text capture.
     @discardableResult
-    func start(origin: RecordingOrigin = .manual,
+    func start(origin: RecordingOrigin = .manual, output: OutputModeOption? = nil,
                prepare: @escaping @MainActor () async throws -> DictationKeys) -> UUID? {
         guard !shuttingDown, !state.isBusy else { return nil }
         let id = UUID()
@@ -163,10 +165,15 @@ final class DictationSession: ObservableObject {
             state = .failed(id: id, message: AudioRecorderError.invalidLimit.localizedDescription)
             return nil
         }
-        let context = DictationContext(id: id, origin: origin, settings: settings)
+        var snapshot = settings
+        if let output {
+            snapshot.outputMode = output
+            snapshot.automaticContextEnabled = false
+        }
+        let context = DictationContext(id: id, origin: origin, settings: snapshot)
         clearTextContext()
-        if settings.englishFeedbackEnabled && settings.automaticContextEnabled,
-           let capture = textContext.start(excluding: settings.contextExcludedBundleIDs) {
+        if snapshot.englishFeedbackEnabled && snapshot.automaticContextEnabled,
+           let capture = textContext.start(excluding: snapshot.contextExcludedBundleIDs) {
             contextCapture = (id, capture)
         }
         let timing = timingLog.map { _ in DictationTiming(id: id, now: clock.now) }

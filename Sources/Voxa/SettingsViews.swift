@@ -30,74 +30,9 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         case .general: keywords = "permissions microphone accessibility input monitoring access system settings"
         case .shortcuts: keywords = "keyboard start stop finish send save feedback cancel close escape"
         case .privacy: keywords = "English feedback practice nearby text context excluded apps data storage retention"
-        case .apiKey: keywords = "OpenAI Mistral Voxtral API key connection credentials storage Keychain"
+        case .apiKey: keywords = "OpenAI Mistral Voxtral Anthropic Claude English feedback service API key connection credentials storage Keychain"
         }
         return query.isEmpty || (title + " " + keywords).localizedStandardContains(query)
-    }
-}
-
-struct SettingsSidebarLayout<Content: View>: View {
-    @Binding var selection: SettingsPane?
-    @SettingsState private var search = ""
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        NavigationSplitView {
-            List(selection: $selection) {
-                sidebarSection("Settings", panes: [.general, .shortcuts, .privacy])
-                sidebarSection("Connection", panes: [.apiKey])
-            }
-            .voxaSidebarStyle()
-            .overlay {
-                if !SettingsPane.allCases.contains(where: { $0.matches(search) }) {
-                    Text("No settings found").font(.callout).foregroundStyle(.secondary)
-                }
-            }
-            .navigationTitle("Settings")
-        } detail: {
-            // Native forms must use the column's current bounds after a resize.
-            GeometryReader { geometry in
-                content.frame(width: geometry.size.width, height: geometry.size.height, alignment: .topLeading)
-            }
-            .background(Color(nsColor: .windowBackgroundColor))
-            .navigationTitle((selection ?? .general).title)
-        }
-        .navigationSplitViewStyle(.balanced)
-        .searchable(text: $search, placement: .sidebar, prompt: "Search")
-        .buttonStyle(.bordered)
-        .frame(minWidth: 760, idealWidth: 820, minHeight: 560, idealHeight: 620, alignment: .topLeading)
-    }
-
-    @ViewBuilder
-    private func sidebarSection(_ title: String, panes: [SettingsPane]) -> some View {
-        let matching = panes.filter { $0.matches(search) }
-        if !matching.isEmpty {
-            Section(title) {
-                ForEach(matching) { pane in
-                    VoxaSidebarLabel(title: pane.title, symbol: pane.symbol,
-                                     isSelected: (selection ?? .general) == pane).tag(pane)
-                }
-            }
-        }
-    }
-}
-
-struct SettingsPage<Content: View>: View {
-    let title: String
-    let subtitle: String
-    @ViewBuilder var content: Content
-
-    var body: some View {
-        VStack(alignment: .leading, spacing: 0) {
-            VStack(alignment: .leading, spacing: 6) {
-                Text(title).font(VoxaAppearance.pageTitle).foregroundStyle(.primary)
-                Text(subtitle).font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
-            }.padding(.horizontal, VoxaAppearance.contentPadding)
-                .padding(.top, VoxaAppearance.contentPadding).padding(.bottom, 8)
-                .fixedSize(horizontal: false, vertical: true)
-            content.clipped()
-        }
     }
 }
 
@@ -106,29 +41,26 @@ struct SettingsShortcutRow: View {
     let detail: String
     let shortcut: String
     var recording = false
+    var divider = true
     var onRecord: () -> Void
     var onCancel: () -> Void
 
     var body: some View {
-        HStack(alignment: .center, spacing: 12) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title).font(.body).foregroundStyle(.primary)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
-                    .lineSpacing(2).fixedSize(horizontal: false, vertical: true)
-            }
-            Spacer(minLength: 4)
+        SettingsRow(title: title, detail: detail, divider: divider) {
             Button(action: recording ? onCancel : onRecord) {
-                Text(shortcut).font(.body)
-                    .frame(minWidth: 74)
+                Text(shortcut).font(Look.text(13, .semibold))
+                    .foregroundStyle(recording ? Look.onLime : Look.ink)
+                    .padding(.horizontal, 14).frame(minWidth: 84).frame(height: 32)
+                    .background(recording ? Look.lime : Look.inset, in: Capsule())
+                    .contentShape(Capsule())
                     .fixedSize()
-            }.buttonStyle(.bordered).foregroundStyle(.primary)
-                .overlay(RoundedRectangle(cornerRadius: 6)
-                    .strokeBorder(recording ? Color.accentColor : Color.clear, lineWidth: 2))
-                .accessibilityLabel("\(title) shortcut")
-                .accessibilityValue(recording ? "Recording shortcut" : shortcut)
-                .accessibilityHint(recording ? "Press your new shortcut, or click to cancel." : "Click to change this shortcut.")
-                .help(recording ? "Press your new shortcut. Click here to cancel." : "Click the key combination to change it")
-        }.padding(.vertical, 3).accessibilityElement(children: .contain)
+            }
+            .buttonStyle(.plain)
+            .accessibilityLabel("\(title) shortcut")
+            .accessibilityValue(recording ? "Recording shortcut" : shortcut)
+            .accessibilityHint(recording ? "Press your new shortcut, or click to cancel." : "Click to change this shortcut.")
+            .help(recording ? "Press your new shortcut. Click here to cancel." : "Click the key combination to change it")
+        }
     }
 }
 
@@ -139,6 +71,11 @@ struct APIKeySettingsView: View {
     let configured: (TranscriptionProvider) -> Bool
     @Binding var openAIInput: String
     @Binding var mistralInput: String
+    var anthropicInput: Binding<String> = .constant("")
+    var feedbackService: FeedbackService = .openAI
+    var onFeedbackService: (FeedbackService) -> Void = { _ in }
+    var claudeModel: ClaudeModel = .sonnet
+    var onClaudeModel: (ClaudeModel) -> Void = { _ in }
     var busy = false
     var saving = false
     var errors: [TranscriptionProvider: String] = [:]
@@ -146,52 +83,84 @@ struct APIKeySettingsView: View {
 
     var body: some View {
         SettingsPage(title: "API Keys", subtitle: "Connect the services used for dictation and English feedback.") {
-            Form {
-                keySection(.openAI, input: $openAIInput,
-                           use: "Used for English feedback and practice checks, and for dictation with GPT models.")
-                keySection(.mistral, input: $mistralInput,
-                           use: "Used only for dictation with Voxtral. English feedback still needs an OpenAI key.")
-            }.voxaSettingsFormStyle()
+            SettingsCard(title: "English feedback",
+                         footer: "Writes your reviews, checks Say it again and runs practice. Transcription is set by the Model menu.") {
+                SettingsRow(title: "Service", detail: feedbackService == .openAI ? "OpenAI · \(FeedbackClient.model)" : "Anthropic",
+                            divider: false) {
+                    segments(FeedbackService.allCases, selected: feedbackService, title: \.name, action: onFeedbackService)
+                }
+                if feedbackService == .anthropic {
+                    SettingsRow(title: "Model", detail: claudeModel.detail) {
+                        segments(ClaudeModel.allCases, selected: claudeModel, title: \.name, action: onClaudeModel)
+                    }
+                }
+                if !configured(feedbackService.keyProvider) {
+                    Text("Add a \(feedbackService.keyProvider.name) key below to use it.")
+                        .font(Look.text(13, .medium)).foregroundStyle(Look.wrong)
+                        .padding(.bottom, 12)
+                }
+            }
+            keyCard(.openAI, input: $openAIInput,
+                    use: "Used for dictation with GPT models, and for English feedback when OpenAI is chosen above.")
+            keyCard(.anthropic, input: anthropicInput,
+                    use: "Used for English feedback, Say it again and practice when Claude is chosen above. Claude doesn’t transcribe audio.")
+            keyCard(.mistral, input: $mistralInput,
+                    use: "Used only for dictation with Voxtral.")
         }
     }
 
-    private func keySection(_ provider: TranscriptionProvider, input: Binding<String>, use: String) -> some View {
+    private func segments<Option: Identifiable & Equatable>(_ options: [Option], selected: Option,
+                                                           title: KeyPath<Option, String>,
+                                                           action: @escaping (Option) -> Void) -> some View {
+        HStack(spacing: 2) {
+            ForEach(options) { option in
+                let isSelected = option == selected
+                Button { action(option) } label: {
+                    Text(option[keyPath: title]).font(Look.text(13, isSelected ? .semibold : .medium))
+                        .foregroundStyle(isSelected ? Look.onSolid : Look.secondary)
+                        .padding(.horizontal, 14).frame(height: 28)
+                        .background(isSelected ? Look.solid : .clear, in: Capsule())
+                        .contentShape(Capsule())
+                        .fixedSize()
+                }
+                .buttonStyle(.plain)
+                .accessibilityAddTraits(isSelected ? .isSelected : [])
+            }
+        }
+        .padding(3).background(Look.inset, in: Capsule())
+    }
+
+    private func keyCard(_ provider: TranscriptionProvider, input: Binding<String>, use: String) -> some View {
         let configured = configured(provider)
         let canSave = !busy && source != "env" && !input.wrappedValue.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty
-        return Section {
-            LabeledContent("Status") {
-                Label(configured ? "Configured" : "Not configured", systemImage: configured ? "checkmark.circle" : "key")
-                    .foregroundStyle(.secondary)
+        return SettingsCard(title: provider == selectedProvider ? "\(provider.name) · current dictation model" : provider.name,
+            footer: source == "env"
+                ? "\(use) This key comes from \(provider.environmentVariable). Update it in the environment, then restart Voxa."
+                : "\(use) Your saved key stays private in macOS Keychain.") {
+            SettingsRow(title: "Status", detail: source == "keychain" ? "Stored in macOS Keychain" : "Read from the environment",
+                        divider: false) {
+                SettingsStatus(text: configured ? "Configured" : "Not configured", good: configured)
             }
-            LabeledContent("Storage") {
-                Text(source == "keychain" ? "macOS Keychain" : "Environment").foregroundStyle(.secondary)
-            }
-            VStack(alignment: .leading, spacing: 8) {
-                Text(configured ? "Replace API key" : "API key")
-                SecureField("Paste your \(provider.name) API key", text: input)
-                    .labelsHidden().textFieldStyle(.roundedBorder)
-                    .frame(maxWidth: .infinity, alignment: .leading)
+            VStack(alignment: .leading, spacing: 10) {
+                Text(configured ? "Replace API key" : "API key").font(Look.text(14, .semibold)).foregroundStyle(Look.ink)
+                HStack(spacing: 10) {
+                    SettingsField {
+                        SecureField("Paste your \(provider.name) API key", text: input)
+                            .accessibilityLabel("\(provider.name) API key")
+                            .accessibilityHint(configured ? "A key is saved. Enter a new key to replace it." : "Enter your API key.")
+                            .onSubmit { if canSave { onSave(provider) } }
+                    }
                     .disabled(busy || source == "env")
-                    .accessibilityLabel("\(provider.name) API key")
-                    .accessibilityHint(configured ? "A key is saved. Enter a new key to replace it." : "Enter your API key.")
-                    .onSubmit { if canSave { onSave(provider) } }
-            }.padding(.vertical, 4)
-            if let error = errors[provider], !error.isEmpty {
-                Label(error, systemImage: "exclamationmark.triangle")
-                    .font(.callout).fixedSize(horizontal: false, vertical: true)
+                    Button(saving ? "Saving…" : (configured ? "Replace" : "Save")) { onSave(provider) }
+                        .buttonStyle(LookButtonStyle(kind: .solid, height: 40)).disabled(!canSave)
+                }
+                if let error = errors[provider], !error.isEmpty {
+                    Label(error, systemImage: "exclamationmark.triangle").font(Look.text(13))
+                        .foregroundStyle(Look.wrong).fixedSize(horizontal: false, vertical: true)
+                }
             }
-            HStack {
-                Spacer()
-                Button(saving ? "Saving…" : (configured ? "Replace Key" : "Save Key")) { onSave(provider) }
-                    .foregroundStyle(.primary).disabled(!canSave)
-            }
-        } header: {
-            Text(provider == selectedProvider ? "\(provider.name) · current dictation model" : provider.name)
-        } footer: {
-            Text(source == "env"
-                 ? "\(use) This key comes from \(provider.environmentVariable). Update it in the environment, then restart Voxa."
-                 : "\(use) Your saved key stays private in macOS Keychain.")
-                .fixedSize(horizontal: false, vertical: true)
+            .padding(.vertical, 14)
+            .overlay(alignment: .top) { Rectangle().fill(Look.line).frame(height: 1) }
         }
     }
 }
@@ -203,39 +172,40 @@ struct ShortcutsSettingsView: View {
     let saveFeedback: HotkeyOption
     let cancel: HotkeyOption
     var compareFeedback = HotkeyOption.defaultCompareFeedback
+    var retryFeedback = HotkeyOption.defaultRetryFeedback
     var canEdit = true
     var canSubmit = true
 
     var body: some View {
         SettingsPage(title: "Shortcuts", subtitle: "Click a key combination, then press your new shortcut.") {
-            Form {
-                Section("Dictation") {
-                    row("Start / Stop", detail: "Press again to finish and paste.", current: toggle, target: .toggle)
-                    row("Finish & Send", detail: "Paste and press Return while recording.", current: finishAndSubmit, target: .finishAndSubmit)
-                    if !canSubmit {
-                        Label("Finish & Send requires Autopaste.", systemImage: "info.circle")
-                            .font(.callout).foregroundStyle(.secondary)
-                    }
-                }
-                Section("Recording and feedback") {
-                    row("Cancel / Close", detail: "Discard dictation or close feedback.", current: cancel, target: .cancel)
-                    row("Save feedback", detail: "Save the fixes as lessons and close feedback.", current: saveFeedback, target: .saveFeedback)
-                    row("Compare", detail: "Show or hide your sentences next to the natural version.", current: compareFeedback, target: .compareFeedback)
-                }
-                if let target = recorder.target {
-                    Text(target == .cancel
-                         ? "Release the keys to save. Click the shortcut again to cancel. Escape can be assigned here."
-                         : "Release the keys to save. Press Esc or click the shortcut again to cancel.")
-                        .font(.callout).foregroundStyle(.secondary)
-                }
-            }.voxaSettingsFormStyle().disabled(!canEdit)
+            if let target = recorder.target {
+                Text(target == .cancel
+                     ? "Release the keys to save. Click the shortcut again to cancel. Escape can be assigned here."
+                     : "Release the keys to save. Press Esc or click the shortcut again to cancel.")
+                    .font(Look.text(13, .medium)).foregroundStyle(Look.onLime)
+                    .padding(.horizontal, 14).padding(.vertical, 9)
+                    .background(Look.lime, in: Capsule())
+            }
+            SettingsCard(title: "Dictation", footer: canSubmit ? nil : "Finish & Send requires Autopaste.") {
+                row("Start / Stop", detail: "Press again to finish and paste.", current: toggle, target: .toggle, divider: false)
+                row("Finish & Send", detail: "Paste and press Return while recording.", current: finishAndSubmit, target: .finishAndSubmit)
+            }
+            SettingsCard(title: "Feedback",
+                         footer: "These act only while a recording or a review is showing. Otherwise the keys type normally.") {
+                row("Cancel / Close", detail: "Discard dictation or close feedback.", current: cancel, target: .cancel, divider: false)
+                row("Done", detail: "Close feedback when you have read it.", current: saveFeedback, target: .saveFeedback)
+                row("Compare", detail: "Show or hide your sentences next to the natural version.", current: compareFeedback, target: .compareFeedback)
+                row("Say it again", detail: "Record the same idea once more. Nothing is pasted.", current: retryFeedback, target: .retryFeedback)
+            }
         }
+        .disabled(!canEdit)
     }
 
-    private func row(_ title: String, detail: String, current: HotkeyOption, target: HotkeyRecordingTarget) -> some View {
+    private func row(_ title: String, detail: String, current: HotkeyOption, target: HotkeyRecordingTarget,
+                     divider: Bool = true) -> some View {
         SettingsShortcutRow(title: title, detail: detail,
             shortcut: recorder.target == target ? (recorder.preview?.symbolLabel ?? "Type shortcut") : current.symbolLabel,
-            recording: recorder.target == target,
+            recording: recorder.target == target, divider: divider,
             onRecord: { recorder.start(target: target, current: current) }, onCancel: { recorder.stop() })
     }
 }
@@ -252,13 +222,8 @@ struct VoxaSettingsView: View {
             VStack(spacing: 0) {
                 page
                 if let error = controller.errorMessage, !error.isEmpty {
-                    Divider()
-                    HStack {
-                        Label(error, systemImage: "exclamationmark.triangle")
-                            .font(.callout).fixedSize(horizontal: false, vertical: true)
-                        Spacer()
-                        Button("Try Again") { controller.retrySetup() }.disabled(controller.isBusy)
-                    }.padding(16)
+                    SettingsBanner(message: error, busy: controller.isBusy) { controller.retrySetup() }
+                        .padding(.leading, 18).padding(.trailing, 32).padding(.bottom, 18)
                 }
             }
         }
@@ -270,8 +235,8 @@ struct VoxaSettingsView: View {
             controller.refreshPermissions()
             if controller.isReady && !controller.isAPIKeySet { selection = .apiKey }
         }
-        .onChange(of: selection) { _ in hotkeyRecorder.stop(); controller.apiKeyInput = ""; controller.mistralKeyInput = "" }
-        .onDisappear { hotkeyRecorder.stop(); controller.apiKeyInput = ""; controller.mistralKeyInput = "" }
+        .onChange(of: selection) { _ in hotkeyRecorder.stop(); controller.apiKeyInput = ""; controller.mistralKeyInput = ""; controller.anthropicKeyInput = "" }
+        .onDisappear { hotkeyRecorder.stop(); controller.apiKeyInput = ""; controller.mistralKeyInput = ""; controller.anthropicKeyInput = "" }
         .onReceive(NotificationCenter.default.publisher(for: NSApplication.didResignActiveNotification)) { _ in
             hotkeyRecorder.stop()
         }
@@ -286,17 +251,21 @@ struct VoxaSettingsView: View {
             ShortcutsSettingsView(recorder: hotkeyRecorder, toggle: controller.toggleHotkey,
                 finishAndSubmit: controller.finishAndSubmitHotkey, saveFeedback: controller.saveFeedbackHotkey,
                 cancel: controller.cancelHotkey, compareFeedback: controller.compareFeedbackHotkey,
+                retryFeedback: controller.retryFeedbackHotkey,
                 canEdit: !controller.isBusy && controller.isReady,
                 canSubmit: controller.outputMode == .clipboardAutopaste)
         case .privacy:
             PrivacySettingsView(excludedApps: controller.preferences.contextExcludedApps,
-                transcriptionProvider: controller.model.provider,
+                transcriptionProvider: controller.model.provider, feedbackService: controller.feedbackService,
                 canEdit: controller.canEditDictationSettings,
                 onExclude: controller.excludeContextApp, onAllow: controller.allowContextApp)
         case .apiKey:
             APIKeySettingsView(source: controller.apiKeySource, selectedProvider: controller.model.provider,
                 configured: controller.isKeySet, openAIInput: $controller.apiKeyInput,
-                mistralInput: $controller.mistralKeyInput, busy: controller.isBusy, saving: controller.isSavingKey,
+                mistralInput: $controller.mistralKeyInput, anthropicInput: $controller.anthropicKeyInput,
+                feedbackService: controller.feedbackService, onFeedbackService: controller.setFeedbackService,
+                claudeModel: controller.claudeModel, onClaudeModel: controller.setClaudeModel,
+                busy: controller.isBusy, saving: controller.isSavingKey,
                 errors: controller.apiKeyErrors, onSave: controller.saveAPIKey(for:))
         }
     }
@@ -309,6 +278,7 @@ struct VoxaSettingsView: View {
             case .saveFeedback: controller.setSaveFeedbackHotkey(hotkey)
             case .cancel: controller.setCancelHotkey(hotkey)
             case .compareFeedback: controller.setCompareFeedbackHotkey(hotkey)
+            case .retryFeedback: controller.setRetryFeedbackHotkey(hotkey)
             }
         }
         hotkeyRecorder.onCaptureStateChanged = { controller.setHotkeyCaptureEnabled($0) }
@@ -321,6 +291,7 @@ enum HotkeyRecordingTarget: Equatable {
     case saveFeedback
     case cancel
     case compareFeedback
+    case retryFeedback
 }
 
 final class HotkeyRecorder: ObservableObject {

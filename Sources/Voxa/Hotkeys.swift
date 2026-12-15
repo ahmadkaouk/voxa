@@ -92,6 +92,8 @@ struct HotkeyOption: Identifiable, Equatable {
     static let defaultCancel = HotkeyOption(keyCodes: [KeyCode.escape], modifiers: [])
     /// Shows or hides the sentence-by-sentence comparison while feedback is open.
     static let defaultCompareFeedback = HotkeyOption(keyCodes: [KeyCode.d], modifiers: .command)
+    /// Records the same idea once more while feedback is open; nothing is pasted.
+    static let defaultRetryFeedback = HotkeyOption(keyCodes: [KeyCode.r], modifiers: .command)
     static let functionSpace = HotkeyOption(
         keyCodes: [KeyCode.space],
         modifiers: [.function],

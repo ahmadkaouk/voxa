@@ -32,7 +32,7 @@ struct VoxaIslandView: View {
     private var presentation: IslandPresentation {
         IslandPresentation.resolve(activity: activity.phase.islandActivity,
             feedbackVisible: feedback.panelVisible, awaitingFeedback: activity.awaitingFeedback,
-            isAnalyzing: feedback.isAnalyzing)
+            isAnalyzing: feedback.isAnalyzing, reviewHeld: feedback.holdsReviewForRetry)
     }
 
     var body: some View {
@@ -96,7 +96,7 @@ struct VoxaIslandView: View {
                 if hovered {
                     TimelineView(.periodic(from: .now, by: 1)) { timeline in
                         Text(elapsed(at: timeline.date))
-                            .font(.system(size: 12, weight: .medium)).monospacedDigit()
+                            .font(Look.text(12, .medium)).monospacedDigit()
                             .foregroundStyle(ink.opacity(0.72))
                     }
                     .accessibilityHidden(true)
@@ -269,7 +269,7 @@ private struct IslandSurface: ViewModifier {
     @ViewBuilder func body(content: Content) -> some View {
         if isFeedback || reduceTransparency || contrast == .increased {
             content
-                .background(scheme == .dark ? Color(white: 0.055) : .white, in: shape)
+                .background(isFeedback ? Look.ground : (scheme == .dark ? Color(white: 0.055) : .white), in: shape)
                 .overlay(shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.45 : 0.1), lineWidth: 0.5))
                 .clipShape(shape)
         } else if #available(macOS 26.0, *) {

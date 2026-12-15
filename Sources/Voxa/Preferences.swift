@@ -6,6 +6,7 @@ struct Preferences: Codable, Equatable {
     var saveFeedbackHotkey = HotkeyOption.defaultSaveFeedback.persistedValue
     var cancelHotkey = HotkeyOption.defaultCancel.persistedValue
     var compareFeedbackHotkey = HotkeyOption.defaultCompareFeedback.persistedValue
+    var retryFeedbackHotkey = HotkeyOption.defaultRetryFeedback.persistedValue
     var model = ModelOption.gptTranscribe.rawValue
     var outputMode = OutputModeOption.clipboardAutopaste.rawValue
     var maxRecordingSeconds: UInt64 = 300
@@ -13,13 +14,15 @@ struct Preferences: Codable, Equatable {
     var englishFeedbackEnabled = false
     var automaticContextEnabled = false
     var contextExcludedApps: [ContextExcludedApp] = []
+    var feedbackService = FeedbackService.openAI.rawValue
+    var claudeModel = ClaudeModel.sonnet.rawValue
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case toggleHotkey, finishAndSubmitHotkey, model, outputMode, maxRecordingSeconds, apiKeySource, englishFeedbackEnabled
-        case automaticContextEnabled, contextExcludedApps
-        case saveFeedbackHotkey, cancelHotkey, compareFeedbackHotkey
+        case automaticContextEnabled, contextExcludedApps, feedbackService, claudeModel
+        case saveFeedbackHotkey, cancelHotkey, compareFeedbackHotkey, retryFeedbackHotkey
     }
     private enum LegacyKeys: String, CodingKey { case holdHotkey }
 
@@ -44,6 +47,10 @@ struct Preferences: Codable, Equatable {
         compareFeedbackHotkey = try values.decodeIfPresent(String.self, forKey: .compareFeedbackHotkey)
             ?? HotkeyOption.migratedContextual(.defaultCompareFeedback, avoiding: existing
                 + [HotkeyOption.fromRaw(saveFeedbackHotkey), HotkeyOption.fromRaw(cancelHotkey)].compactMap { $0 }).persistedValue
+        retryFeedbackHotkey = try values.decodeIfPresent(String.self, forKey: .retryFeedbackHotkey)
+            ?? HotkeyOption.migratedContextual(.defaultRetryFeedback, avoiding: existing
+                + [HotkeyOption.fromRaw(saveFeedbackHotkey), HotkeyOption.fromRaw(cancelHotkey),
+                   HotkeyOption.fromRaw(compareFeedbackHotkey)].compactMap { $0 }).persistedValue
         model = try values.decode(String.self, forKey: .model)
         outputMode = try values.decode(String.self, forKey: .outputMode)
         maxRecordingSeconds = try values.decode(UInt64.self, forKey: .maxRecordingSeconds)
@@ -52,6 +59,8 @@ struct Preferences: Codable, Equatable {
         englishFeedbackEnabled = try values.decodeIfPresent(Bool.self, forKey: .englishFeedbackEnabled) ?? false
         automaticContextEnabled = try values.decodeIfPresent(Bool.self, forKey: .automaticContextEnabled) ?? false
         contextExcludedApps = try values.decodeIfPresent([ContextExcludedApp].self, forKey: .contextExcludedApps) ?? []
+        feedbackService = try values.decodeIfPresent(String.self, forKey: .feedbackService) ?? FeedbackService.openAI.rawValue
+        claudeModel = try values.decodeIfPresent(String.self, forKey: .claudeModel) ?? ClaudeModel.sonnet.rawValue
     }
 
     func validated() throws -> Preferences {
@@ -63,7 +72,10 @@ struct Preferences: Codable, Equatable {
               !cancel.overlaps(toggle), !cancel.overlaps(submit),
               let compare = HotkeyOption.fromRaw(compareFeedbackHotkey), compare.isValidForSubmit,
               ![toggle, submit, save, cancel].contains(where: compare.overlaps),
+              let retry = HotkeyOption.fromRaw(retryFeedbackHotkey), retry.isValidForSubmit,
+              ![toggle, submit, save, cancel, compare].contains(where: retry.overlaps),
               ModelOption(rawValue: model) != nil, OutputModeOption(rawValue: outputMode) != nil,
+              FeedbackService(rawValue: feedbackService) != nil, ClaudeModel(rawValue: claudeModel) != nil,
               (1...3600).contains(maxRecordingSeconds), ["env", "keychain"].contains(apiKeySource),
               contextExcludedApps.count <= 100,
               Set(contextExcludedApps.map(\.bundleID)).count == contextExcludedApps.count,

@@ -1,14 +1,22 @@
 import Foundation
 
 enum TranscriptionError: LocalizedError, Equatable {
-    case authentication, rateLimited, request(status: Int), network, timeout
+    case authentication, rateLimited, network, timeout
+    /// `service` names who refused; `message` is that service's own explanation, cleaned for display.
+    case request(status: Int, service: String? = nil, message: String? = nil)
     case invalidResponse, emptyTranscript, invalidAudio, invalidEndpoint
 
     var errorDescription: String? {
         switch self {
         case .authentication: return "Check your transcription API key."
         case .rateLimited: return "Transcription is rate limited. Try again later."
-        case .request(let status): return "Transcription request failed (HTTP \(status))."
+        case .request(let status, let service, let message):
+            let name = service ?? "The transcription service"
+            if let message { return "\(name) refused the recording (HTTP \(status)): \(message)" }
+            if status == 402 {
+                return "\(name) needs credits or a payment method on the account that owns this key (HTTP 402)."
+            }
+            return service.map { "\($0) transcription failed (HTTP \(status))." } ?? "Transcription request failed (HTTP \(status))."
         case .network: return "Could not connect to the transcription service."
         case .timeout: return "The transcription request timed out."
         case .invalidResponse: return "The transcription service returned an invalid response."
@@ -112,7 +120,9 @@ struct TranscriptionClient: Sendable {
         case 200..<300: break
         case 401, 403: throw TranscriptionError.authentication
         case 429: throw TranscriptionError.rateLimited
-        default: throw TranscriptionError.request(status: http.statusCode)
+        default:
+            throw TranscriptionError.request(status: http.statusCode, service: model.provider.name,
+                                             message: Self.serviceMessage(data))
         }
         struct Response: Decodable { let text: String }
         guard let parsed = try? JSONDecoder().decode(Response.self, from: data) else {
@@ -121,6 +131,30 @@ struct TranscriptionClient: Sendable {
         let text = parsed.text.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !text.isEmpty else { throw TranscriptionError.emptyTranscript }
         return text
+    }
+}
+
+extension TranscriptionClient {
+    /// The explanation in an error reply, in the shapes OpenAI (`error.message`) and Mistral
+    /// (`message`, or `detail` as text or a list) use. Anything that looks like a key is hidden,
+    /// and the text is kept to one short line. Other bodies, such as HTML, are ignored.
+    static func serviceMessage(_ data: Data) -> String? {
+        guard data.count <= 65_536, let object = try? JSONSerialization.jsonObject(with: data) as? [String: Any] else {
+            return nil
+        }
+        func text(_ value: Any?) -> String? {
+            if let string = value as? String { return string }
+            if let nested = value as? [String: Any] { return text(nested["message"]) ?? text(nested["msg"]) ?? text(nested["detail"]) }
+            if let list = value as? [Any] { return list.lazy.compactMap(text).first }
+            return nil
+        }
+        guard var message = text(object["error"]) ?? text(object["message"]) ?? text(object["detail"]) else { return nil }
+        message = message.split(whereSeparator: \.isWhitespace).joined(separator: " ")
+        for pattern in [#"\b(?:sk|key|api[-_]?key)[-_:][A-Za-z0-9_\-*]{6,}"#, #"\b[A-Za-z0-9_\-]{32,}\b"#] {
+            message = message.replacingOccurrences(of: pattern, with: "[hidden]", options: [.regularExpression, .caseInsensitive])
+        }
+        guard !message.isEmpty else { return nil }
+        return message.count > 200 ? String(message.prefix(199)) + "…" : message
     }
 }
 

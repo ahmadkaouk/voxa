@@ -12,31 +12,27 @@ struct GeneralSettingsView: View {
 
     var body: some View {
         SettingsPage(title: "General", subtitle: "Manage the Mac permissions Voxa uses.") {
-            Form {
-                Section {
-                    permissionRow("Microphone", detail: "Record dictation and spoken practice.",
-                        actionTitle: microphoneActionTitle, action: openMicrophone)
-                        .disabled(requestingMicrophone || (permissions.microphone == .notDetermined && !canRequestMicrophone))
-                    permissionRow("Accessibility", detail: "Paste into other apps and read nearby text when you enable it.",
-                        actionTitle: permissions.accessibility ? "Manage…" : "Open Settings…") {
-                            onOpenSettings("Accessibility")
-                        }
-                    permissionRow("Input Monitoring", detail: "Use keyboard shortcuts while you’re in other apps.",
-                        actionTitle: permissions.inputMonitoring ? "Manage…" : "Open Settings…") {
-                            onOpenSettings("ListenEvent")
-                        }
-                } header: { Text("Permissions") } footer: {
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text("Permission changes take effect when you return to Voxa.")
-                        if permissions.microphone == .restricted {
-                            Text("Microphone access is restricted by macOS. Your Mac’s administrator may need to enable it.")
-                        }
+            SettingsCard(title: "Permissions", footer: footer) {
+                permissionRow("Microphone", detail: "Record dictation and spoken practice.",
+                    allowed: permissions.microphone == .authorized, actionTitle: microphoneActionTitle,
+                    divider: false, action: openMicrophone)
+                    .disabled(requestingMicrophone || (permissions.microphone == .notDetermined && !canRequestMicrophone))
+                permissionRow("Accessibility", detail: "Paste into other apps and read nearby text when you enable it.",
+                    allowed: permissions.accessibility, actionTitle: permissions.accessibility ? "Manage…" : "Open Settings…") {
+                        onOpenSettings("Accessibility")
                     }
-                    .fixedSize(horizontal: false, vertical: true)
-                }
+                permissionRow("Input Monitoring", detail: "Use keyboard shortcuts while you’re in other apps.",
+                    allowed: permissions.inputMonitoring, actionTitle: permissions.inputMonitoring ? "Manage…" : "Open Settings…") {
+                        onOpenSettings("ListenEvent")
+                    }
             }
-            .voxaSettingsFormStyle()
         }
+    }
+
+    private var footer: String {
+        permissions.microphone == .restricted
+            ? "Permission changes take effect when you return to Voxa. Microphone access is restricted by macOS. Your Mac’s administrator may need to enable it."
+            : "Permission changes take effect when you return to Voxa."
     }
 
     private var microphoneActionTitle: String {
@@ -61,19 +57,15 @@ struct GeneralSettingsView: View {
         }
     }
 
-    private func permissionRow(_ title: String, detail: String, actionTitle: String,
-                               action: @escaping () -> Void) -> some View {
-        HStack(spacing: 16) {
-            VStack(alignment: .leading, spacing: 4) {
-                Text(title)
-                Text(detail).font(.callout).foregroundStyle(.secondary)
-                    .fixedSize(horizontal: false, vertical: true)
+    private func permissionRow(_ title: String, detail: String, allowed: Bool, actionTitle: String,
+                               divider: Bool = true, action: @escaping () -> Void) -> some View {
+        SettingsRow(title: title, detail: detail, divider: divider) {
+            HStack(spacing: 10) {
+                SettingsStatus(text: allowed ? "Allowed" : "Not allowed", good: allowed)
+                Button(actionTitle, action: action)
+                    .buttonStyle(LookButtonStyle(kind: allowed ? .outline : .solid, height: 32)).fixedSize()
+                    .accessibilityLabel("\(actionTitle) \(title) permission")
             }
-            Spacer(minLength: 0)
-            Button(actionTitle, action: action)
-                .foregroundStyle(.primary).fixedSize()
-                .accessibilityLabel("\(actionTitle) \(title) permission")
         }
-        .padding(.vertical, 4)
     }
 }

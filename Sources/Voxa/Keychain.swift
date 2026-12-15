@@ -29,10 +29,13 @@ final class Keychain: @unchecked Sendable {
         self.environment = environment
     }
 
-    /// One saved key per provider; the account and environment variable share the provider's name.
-    convenience init(provider: TranscriptionProvider) {
+    /// One key per provider, all kept in a single Keychain item (see `KeychainBundle`), so a new
+    /// build asks for the Mac password once instead of once per key. The environment variable
+    /// shares the provider's name.
+    convenience init(provider: TranscriptionProvider, bundle: KeychainBundle = .shared) {
         let name = provider.environmentVariable
-        self.init(account: name, environment: { ProcessInfo.processInfo.environment[name] })
+        self.init(read: { try bundle.value(for: name) }, write: { try bundle.set($0, for: name) },
+                  environment: { ProcessInfo.processInfo.environment[name] })
     }
 
     func value(source: String) async throws -> String? {
@@ -61,12 +64,12 @@ final class Keychain: @unchecked Sendable {
         return value
     }
 
-    private static func query(service: String, account: String) -> [String: Any] {
+    static func query(service: String, account: String) -> [String: Any] {
         [kSecClass as String: kSecClassGenericPassword,
          kSecAttrService as String: service, kSecAttrAccount as String: account]
     }
 
-    private static func readNative(service: String, account: String) throws -> String? {
+    static func readNative(service: String, account: String) throws -> String? {
         var request = query(service: service, account: account)
         request[kSecReturnData as String] = true
         request[kSecMatchLimit as String] = kSecMatchLimitOne
@@ -80,7 +83,7 @@ final class Keychain: @unchecked Sendable {
         return key
     }
 
-    private static func writeNative(_ key: String, service: String, account: String) throws {
+    static func writeNative(_ key: String, service: String, account: String) throws {
         let request = query(service: service, account: account)
         var lookup = request
         lookup[kSecReturnPersistentRef as String] = true
@@ -101,3 +104,66 @@ final class Keychain: @unchecked Sendable {
         guard status == errSecSuccess else { throw KeychainError.access(status) }
     }
 }
+
+/// Every API key in one Keychain item, read once per launch and kept in memory.
+///
+/// macOS ties each Keychain item to the app that may read it. For a build signed without an Apple
+/// team (the local development identity), that tie is the exact binary, so every new build asks
+/// for the Mac password once per item. One item means one prompt per build, and none after it
+/// for the rest of the launch. Keys saved by earlier versions, one item each, are copied in on
+/// first use and left where they are.
+final class KeychainBundle: @unchecked Sendable {
+    static let shared = KeychainBundle()
+    static let account = "API_KEYS"
+    static let legacyAccounts = TranscriptionProvider.allCases.map(\.environmentVariable)
+
+    private let lock = NSLock()
+    private var cache: [String: String]?
+    private let readItem: (String) throws -> String?
+    private let writeItem: (String, String) throws -> Void
+
+    init(service: String = Keychain.service,
+         read: ((String) throws -> String?)? = nil, write: ((String, String) throws -> Void)? = nil) {
+        readItem = read ?? { try Keychain.readNative(service: service, account: $0) }
+        writeItem = write ?? { try Keychain.writeNative($1, service: service, account: $0) }
+    }
+
+    func value(for name: String) throws -> String? {
+        lock.lock(); defer { lock.unlock() }
+        return try load()[name]
+    }
+
+    func set(_ key: String, for name: String) throws {
+        lock.lock(); defer { lock.unlock() }
+        var keys = try load()
+        keys[name] = key
+        try save(keys)
+        cache = keys
+    }
+
+    private func load() throws -> [String: String] {
+        if let cache { return cache }
+        if let stored = try readItem(Self.account) {
+            guard let keys = try? JSONDecoder().decode([String: String].self, from: Data(stored.utf8)) else {
+                throw KeychainError.invalidKey
+            }
+            cache = keys
+            return keys
+        }
+        // First launch with the single item: copy each older item in. A failure leaves the
+        // bundle unwritten, so the copy is tried again next launch instead of losing a key.
+        var keys: [String: String] = [:]
+        for name in Self.legacyAccounts {
+            if let key = try readItem(name) { keys[name] = key }
+        }
+        if !keys.isEmpty { try save(keys) }
+        cache = keys
+        return keys
+    }
+
+    private func save(_ keys: [String: String]) throws {
+        let data = try JSONEncoder().encode(keys)
+        try writeItem(Self.account, String(decoding: data, as: UTF8.self))
+    }
+}
+

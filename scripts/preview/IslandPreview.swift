@@ -54,18 +54,6 @@ private struct IslandAnalyzer: FeedbackAnalyzing {
     }
 }
 
-private actor IslandLessons: CorrectionStoring {
-    private var lessons: [SavedCorrection] = []
-    func load() -> [SavedCorrection] { lessons }
-    func save(_ lessons: [SavedCorrection]) { self.lessons = lessons }
-}
-
-private actor IslandProgress: LearningProgressStoring {
-    private var records: [LearningRecord] = []
-    func load() -> [LearningRecord] { records }
-    func save(_ records: [LearningRecord]) { self.records = records }
-}
-
 private enum IslandStep: String, CaseIterable, Identifiable {
     case ready = "Hidden", preparing = "Preparing microphone", listening = "Listening"
     case finishing = "Finishing recording", transcribing = "Transcribing", reviewing = "Reviewing"
@@ -130,7 +118,7 @@ private final class IslandFixtures: ObservableObject {
     }
 
     private static func makeFeedback(_ scenario: IslandScenario, delay: Duration = .milliseconds(180)) -> FeedbackController {
-        let controller = FeedbackController(client: IslandAnalyzer(scenario: scenario, delay: delay), store: IslandLessons(), progressStore: IslandProgress())
+        let controller = FeedbackController(client: IslandAnalyzer(scenario: scenario, delay: delay))
         controller.setEnabled(true)
         return controller
     }
@@ -142,7 +130,6 @@ private final class IslandFixtures: ObservableObject {
             guard let self else { return }
             if self.practicing { self.finishPractice() } else { self.finish() }
         }
-        feedback.onPractice = { [weak self] target in self?.practice(target) }
         reviewSubscription = feedback.$panelVisible.dropFirst().sink { [weak self] visible in
             guard let self, !visible, self.step.isFeedback, !self.practicing else { return }
             self.present(.ready)
@@ -268,13 +255,13 @@ private final class IslandFixtures: ObservableObject {
         }
     }
 
-    private func practice(_ target: PracticeTarget) {
+    private func practice(_ wording: String) {
         task?.cancel()
         practicing = true; isPlaying = true
         feedback.setPracticeActive(true)
         present(.listening)
-        activity.content = .init(title: "Practising", subtitle: target.wording)
-        notice = "Practice: “\(target.wording)”"
+        activity.content = .init(title: "Practising", subtitle: wording)
+        notice = "Practice: “\(wording)”"
         task = Task { [weak self] in
             do {
                 try await Task.sleep(for: .seconds(3))

@@ -1,10 +1,18 @@
 import Combine
 import Foundation
 
+/// One correction in the open review. Reviews are never written to disk; `id` only tells
+/// rows apart while the panel is showing.
+struct ReviewFix: Identifiable, Equatable, Sendable {
+    let id: UUID
+    let date: Date
+    let feedback: EnglishFeedback
+}
+
 @MainActor
 final class FeedbackController: ObservableObject {
     @Published private(set) var enabled = false
-    @Published private(set) var findings: [SavedCorrection] = []
+    @Published private(set) var findings: [ReviewFix] = []
     /// The whole dictation said more naturally. Shown with the review, never saved.
     @Published private(set) var natural: [NaturalSentence] = []
     /// Shows each sentence as said above its natural version, instead of the natural text alone.
@@ -12,23 +20,32 @@ final class FeedbackController: ObservableObject {
     @Published private(set) var panelVisible = false
     @Published private(set) var isAnalyzing = false
     @Published private(set) var status: String?
-    @Published private(set) var saved: [SavedCorrection] = []
-    @Published private(set) var storageError: String?
-    @Published private(set) var storageReady = false
-    @Published private(set) var isSaving = false
     @Published private(set) var contextAppName: String?
     @Published private(set) var transcript = ""
     @Published private(set) var saveHotkey = HotkeyOption.defaultSaveFeedback
     @Published private(set) var cancelHotkey = HotkeyOption.defaultCancel
     @Published private(set) var compareHotkey = HotkeyOption.defaultCompareFeedback
-    let progress: LearningProgress
-    var onPractice: ((PracticeTarget) -> Void)?
-    var onLessonsDeleted: ((Set<UUID>) -> Void)?
+    @Published private(set) var retryHotkey = HotkeyOption.defaultRetryFeedback
+    /// How the fixes fared when the speaker said the same thing again. Shown in place of the review.
+    @Published private(set) var retry: RetryResult?
+    @Published private(set) var isCheckingRetry = false
+    /// In a second-try review, shows the natural version instead of the second try.
+    @Published private(set) var showsNaturalInRetry = false
+    /// The second try is being recorded; the review stays on screen so it can be read aloud.
+    @Published private(set) var isRecordingRetry = false
+    let coach: Coach
+    /// Starts a recording that is never pasted. Returns false when one cannot start now.
+    var onSayItAgain: (() -> Bool)?
+    /// Finish or discard the second try being recorded.
+    var onStopRetry: (() -> Void)?
+    var onCancelRetry: (() -> Void)?
+
+    /// The review stays visible from the start of a second try until its verdict arrives.
+    var holdsReviewForRetry: Bool { isRecordingRetry || isCheckingRetry }
 
     private let client: any FeedbackAnalyzing
-    private let store: any CorrectionStoring
+    private let retryClient: any RetryChecking
     private var request: Task<Void, Never>?
-    private var persistence: Task<Void, Never>?
     private var generation = UUID()
     private var latestRecording: UUID?
     private var currentRequest: UUID?
@@ -36,17 +53,21 @@ final class FeedbackController: ObservableObject {
     private var busy = false
     private var practiceActive = false
     private var closed = false
-    private var learningRecord: LearningRecord?
-    private var progressSubscription: AnyCancellable?
+    private var coachSubscription: AnyCancellable?
+    private var coachEntry: (id: UUID, date: Date, words: Int, findings: [CoachFinding], used: [String])?
+    private var recordingSeconds: (id: UUID, seconds: Double)?
+    private var awaitingRetryStart = false
+    private var retryRecording: UUID?
+    private var retryRequest: Task<Void, Never>?
 
-    init(client: any FeedbackAnalyzing = FeedbackClient(endpoint: FeedbackClient.configuredEndpoint()),
-         store: any CorrectionStoring = CorrectionStore(),
-         progressStore: any LearningProgressStoring = LearningProgressStore()) {
+    /// The coach keeps nothing on disk unless a store is passed, as the app does.
+    init(client: any FeedbackAnalyzing = FeedbackClient.configured(),
+         coachStore: any CoachStoring = VolatileCoachStore(),
+         retryClient: any RetryChecking = RetryClient()) {
         self.client = client
-        self.store = store
-        self.progress = LearningProgress(store: progressStore)
-        progressSubscription = progress.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
-        reloadSaved()
+        self.retryClient = retryClient
+        self.coach = Coach(store: coachStore)
+        coachSubscription = coach.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }
     }
 
     func setEnabled(_ value: Bool) {
@@ -55,53 +76,81 @@ final class FeedbackController: ObservableObject {
         if !value {
             generation = UUID()
             request?.cancel(); request = nil
-            findings = []; natural = []; showsComparison = false; currentRequest = nil; delivered = nil; learningRecord = nil
+            cancelRetry()
+            findings = []; natural = []; showsComparison = false; currentRequest = nil; delivered = nil
+            coachEntry = nil
             contextAppName = nil; transcript = ""
             hidePanel(); isAnalyzing = false; status = nil
         }
     }
 
-    func updateShortcuts(save: HotkeyOption, cancel: HotkeyOption, compare: HotkeyOption = .defaultCompareFeedback) {
+    func updateShortcuts(save: HotkeyOption, cancel: HotkeyOption, compare: HotkeyOption = .defaultCompareFeedback,
+                         retry: HotkeyOption = .defaultRetryFeedback) {
         saveHotkey = save
         cancelHotkey = cancel
         compareHotkey = compare
+        retryHotkey = retry
     }
 
     func updateDictation(_ state: DictationState) {
-        if case .starting(let context, _) = state { latestRecording = context.id }
+        if case .starting(let context, _) = state {
+            if awaitingRetryStart {
+                awaitingRetryStart = false
+                retryRecording = context.id
+            } else if context.id != retryRecording {
+                latestRecording = context.id
+                cancelRetry()
+            }
+        }
         // Includes clipboard restoration: feedback must never interfere with paste-and-submit.
+        // A second try pastes nothing, so its review stays up to be read while speaking.
         busy = state.context != nil
-        if busy { hidePanel() }
-        else { presentIfReady() }
+        isRecordingRetry = busy && state.context?.id == retryRecording && retryRecording != nil
+        if busy { if !isRecordingRetry { hidePanel() } }
+        else {
+            // A second try that ended without words leaves the first review as it was.
+            if !isCheckingRetry { retryRecording = nil }
+            presentIfReady()
+        }
     }
+
+    /// The length of a finished recording, for time-spoken totals.
+    func noteRecording(id: UUID, seconds: Double) { recordingSeconds = (id, seconds) }
 
     func analyze(id: UUID, transcript: String, apiKey: String, context: FeedbackTextContext? = nil) {
         guard enabled, !closed else { return }
         request?.cancel()
+        cancelRetry()
         let token = UUID()
         generation = token
         currentRequest = id; delivered = nil
         hidePanel()
-        findings = []; natural = []; showsComparison = false; status = nil; isAnalyzing = true; learningRecord = nil
+        findings = []; natural = []; showsComparison = false; status = nil; isAnalyzing = true
+        coachEntry = nil
         contextAppName = context?.appName
         self.transcript = transcript
         let client = client
-        let knownPatterns = progress.knownPatterns.union(saved.flatMap { item in
-            ([item.feedback.focus] + item.feedback.alternatives.map(\.focus)).compactMap { $0 }
-        })
+        let habits = coach.hints()
         request = Task { [weak self] in
             do {
-                let result = try await client.analyze(transcript, apiKey: apiKey, knownPatterns: knownPatterns, context: context)
+                // Habits carry what category history used to: which mistakes matter most.
+                let result = try await client.analyze(transcript, apiKey: apiKey, knownPatterns: [],
+                                                      habits: habits, context: context)
                 guard let self, !self.closed, self.enabled, self.generation == token, !Task.isCancelled else { return }
                 self.isAnalyzing = false
                 self.request = nil
                 let valid = try result.validated(for: transcript)
                 let date = Date()
                 self.findings = valid.feedback.enumerated().map { index, feedback in
-                    SavedCorrection(id: index == 0 ? id : UUID(), date: date, feedback: feedback)
+                    ReviewFix(id: index == 0 ? id : UUID(), date: date, feedback: feedback)
                 }
                 self.natural = valid.natural
-                self.learningRecord = LearningRecord(id: id, date: date, analysis: valid)
+                // Nothing analysable, such as another language, is not counted as clean speech.
+                if !valid.feedback.isEmpty || !valid.natural.isEmpty {
+                    let counted = valid.feedback.filter { $0.kind != .transcriptionIssue }
+                    self.coachEntry = (id, date, EnglishText.wordCount(transcript),
+                        counted.map { CoachFinding(said: $0.original, better: $0.suggestion, tag: $0.habit) }, valid.used)
+                }
                 self.recordProgressIfReady()
                 self.presentIfReady()
             } catch {
@@ -121,41 +170,95 @@ final class FeedbackController: ObservableObject {
         presentIfReady()
     }
 
+    /// A dictation counts once it has both been delivered and reviewed, whichever comes last.
     private func recordProgressIfReady() {
-        guard enabled, !closed, let currentRequest, delivered == currentRequest, let learningRecord else { return }
-        progress.record(learningRecord)
-        self.learningRecord = nil
+        guard enabled, !closed, let currentRequest, delivered == currentRequest,
+              let entry = coachEntry, entry.id == currentRequest else { return }
+        let seconds = recordingSeconds?.id == entry.id ? recordingSeconds?.seconds ?? 0 : 0
+        coach.ingest(id: entry.id, date: entry.date, words: entry.words, seconds: seconds,
+                     findings: entry.findings, used: entry.used)
+        coachEntry = nil
     }
+
+    /// Whether a correction belongs to the habit the speaker is working on.
+    func isFocus(_ feedback: EnglishFeedback) -> Bool { coach.isFocus(feedback.habit) }
 
     var hasReview: Bool { !findings.isEmpty || hasNaturalChanges }
 
     /// Even without mistakes, a more natural way to say it is worth showing.
     var hasNaturalChanges: Bool { natural.contains { $0.natural != $0.said } }
 
-    /// Returns false, so the shortcut passes through, when there is nothing to compare.
+    /// Flips the right-hand card. Returns false, so the shortcut passes through, when there is
+    /// nothing to compare.
     @discardableResult
     func toggleComparison() -> Bool {
         guard enabled, !closed, !busy, panelVisible, hasNaturalChanges else { return false }
-        showsComparison.toggle()
+        if retry != nil { showsNaturalInRetry.toggle() } else { showsComparison.toggle() }
         return true
     }
 
-    /// Everything worth saving as a lesson, most important first. Recognition issues are never lessons.
-    var fixes: [SavedCorrection] { findings.filter { $0.feedback.kind != .transcriptionIssue } }
-    var transcriptionIssues: [SavedCorrection] { findings.filter { $0.feedback.kind == .transcriptionIssue } }
+    /// Real corrections, most important first. Recognition issues are shown apart and never counted.
+    var fixes: [ReviewFix] { findings.filter { $0.feedback.kind != .transcriptionIssue } }
+    var transcriptionIssues: [ReviewFix] { findings.filter { $0.feedback.kind == .transcriptionIssue } }
 
-    func previousOccurrences(of focus: LearningFocus) -> Int {
-        progress.records.filter { $0.id != currentRequest && $0.mistakes.contains(focus) }.count
+    // MARK: Say it again
+
+    func isRetry(_ id: UUID) -> Bool { id == retryRecording }
+
+    var canSayItAgain: Bool { onSayItAgain != nil && !fixes.isEmpty && !isCheckingRetry }
+
+    /// Records the same idea once more, without pasting it. Returns false, so the shortcut passes
+    /// through, when there is no review with fixes to try again.
+    @discardableResult
+    func sayItAgain() -> Bool {
+        guard enabled, !closed, !busy, panelVisible, !fixes.isEmpty, !isCheckingRetry,
+              let onSayItAgain else { return false }
+        awaitingRetryStart = true
+        if !onSayItAgain() { awaitingRetryStart = false }
+        return true
     }
 
+    func checkRetry(id: UUID, transcript second: String, apiKey: String) {
+        guard enabled, !closed, id == retryRecording, !fixes.isEmpty else { return }
+        retryRequest?.cancel()
+        let token = generation
+        let first = transcript, items = fixes.map(\.feedback)
+        isCheckingRetry = true; isAnalyzing = true; status = nil
+        retryRequest = Task { [weak self, retryClient] in
+            let result = try? await retryClient.check(first: first, fixes: items, second: second, apiKey: apiKey)
+            guard let self, !self.closed, self.enabled, self.generation == token, self.retryRecording == id,
+                  !Task.isCancelled else { return }
+            if let result {
+                self.retry = result; self.showsNaturalInRetry = false
+            } else {
+                // Shown only when opening the menu; the first review comes back untouched.
+                self.status = "Your second try couldn’t be checked. Your review is still here."
+            }
+            self.isCheckingRetry = false; self.isAnalyzing = false
+            self.retryRecording = nil; self.retryRequest = nil
+            self.presentIfReady()
+        }
+    }
+
+    private func cancelRetry() {
+        if isCheckingRetry { isAnalyzing = false }
+        isRecordingRetry = false
+        retryRequest?.cancel(); retryRequest = nil
+        retry = nil; isCheckingRetry = false; showsNaturalInRetry = false
+        retryRecording = nil; awaitingRetryStart = false
+    }
+
+    // MARK: Presentation
+
     private func presentIfReady() {
-        guard enabled, !closed, !busy, !practiceActive, !panelVisible, hasReview, let currentRequest,
+        guard enabled, !closed, !busy, !practiceActive, !panelVisible, !isCheckingRetry, hasReview, let currentRequest,
               delivered == currentRequest, latestRecording == currentRequest else { return }
         showPanel()
     }
 
     func showLatest() {
-        guard enabled, !closed, !busy, !practiceActive, hasReview, let currentRequest, delivered == currentRequest else { return }
+        guard enabled, !closed, !busy, !practiceActive, !isCheckingRetry, hasReview, let currentRequest,
+              delivered == currentRequest else { return }
         showPanel()
     }
 
@@ -163,13 +266,16 @@ final class FeedbackController: ObservableObject {
     private func showPanel() { panelVisible = true }
     private func hidePanel() { panelVisible = false }
 
-    func dismiss() { hidePanel(); findings = []; natural = []; showsComparison = false; contextAppName = nil; transcript = "" }
+    func dismiss() {
+        hidePanel(); cancelRetry()
+        findings = []; natural = []; showsComparison = false; contextAppName = nil; transcript = ""
+    }
 
     /// Revoking context or excluding an app clears any context-bearing pending review.
     func contextPreferencesChanged() {
         guard contextAppName != nil else { return }
         generation = UUID(); request?.cancel(); request = nil
-        isAnalyzing = false; learningRecord = nil; currentRequest = nil; delivered = nil
+        isAnalyzing = false; coachEntry = nil; currentRequest = nil; delivered = nil
         dismiss()
     }
 
@@ -179,86 +285,26 @@ final class FeedbackController: ObservableObject {
         else { presentIfReady() }
     }
 
-    func practise(_ item: SavedCorrection, alternative: Bool = false) {
-        guard !closed, !busy, !practiceActive, !isSaving,
-              item.feedback.kind != .transcriptionIssue else { return }
-        onPractice?(PracticeTarget(lesson: item, alternative: alternative))
-    }
-
-    var hasLessons: Bool { !fixes.isEmpty }
-
-    /// Save the whole review in one atomic write, then close it. Repeated shortcuts
-    /// are consumed while saving; a failure keeps the entire review available.
+    /// Closes the review. Nothing is saved by hand: the coach already has what it needs.
     @discardableResult
-    func saveAndClose() -> Bool {
+    func finishReview() -> Bool {
         guard enabled, !closed, !busy, panelVisible, hasReview else { return false }
-        guard !isSaving else { return true }
-        let lessons = fixes
-        guard !lessons.isEmpty else { dismiss(); return true }
-        guard storageReady else { return true }
-        let existingIDs = Set(saved.map(\.id))
-        let additions = lessons.filter { !existingIDs.contains($0.id) }
-        if additions.isEmpty { dismiss() }
-        else {
-            persist(additions + saved, dismissGeneration: generation)
-        }
+        dismiss()
         return true
     }
 
     @discardableResult
-    func discardReview() -> Bool {
-        guard enabled, !closed, !busy, panelVisible, hasReview else { return false }
-        // Do not race an explicit save. Discard never changes previously saved lessons.
-        if !isSaving { dismiss() }
-        return true
-    }
-
-    func delete(_ id: UUID) { persist(saved.filter { $0.id != id }) }
-    func deleteAll() { persist([]) }
-
-    func reloadSaved() {
-        guard !closed, !isSaving else { return }
-        isSaving = true
-        persistence = Task { [weak self, store] in
-            do {
-                let items = try await store.load()
-                guard let self, !self.closed else { return }
-                self.saved = items; self.storageReady = true; self.storageError = nil; self.isSaving = false
-            } catch {
-                guard let self, !self.closed else { return }
-                self.storageReady = false; self.isSaving = false
-                self.storageError = "Saved corrections couldn’t be opened. Your existing file has been left untouched."
-            }
-        }
-    }
-
-    private func persist(_ items: [SavedCorrection], dismissGeneration: UUID? = nil) {
-        guard !closed, storageReady, !isSaving else { return }
-        isSaving = true
-        persistence = Task { [weak self, store] in
-            do {
-                try await store.save(items)
-                guard let self, !self.closed else { return }
-                let removed = Set(self.saved.map(\.id)).subtracting(items.map(\.id))
-                self.saved = items; self.storageError = nil; self.isSaving = false
-                if !removed.isEmpty { self.onLessonsDeleted?(removed) }
-                if let dismissGeneration, self.generation == dismissGeneration { self.dismiss() }
-            } catch {
-                guard let self, !self.closed else { return }
-                self.isSaving = false
-                self.storageError = "Your changes couldn’t be saved. Please try again."
-            }
-        }
-    }
+    func discardReview() -> Bool { finishReview() }
 
     func shutdown() async {
         closed = true; generation = UUID()
         request?.cancel(); request = nil
+        cancelRetry()
         hidePanel()
-        findings = []; natural = []; showsComparison = false; status = nil; isAnalyzing = false; learningRecord = nil
+        findings = []; natural = []; showsComparison = false; status = nil; isAnalyzing = false
+        coachEntry = nil
         contextAppName = nil; transcript = ""
-        // Explicit saves finish, but a stalled feedback API cannot delay Quit.
-        await persistence?.value
-        await progress.finishPendingWrites()
+        // Progress writes finish, but a stalled feedback API cannot delay Quit.
+        await coach.finishPendingWrites()
     }
 }

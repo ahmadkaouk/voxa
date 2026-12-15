@@ -8,11 +8,15 @@ import XCTest
 
 private final class HTTPFixture: @unchecked Sendable {
     enum Reply { case response(Int, Data), failure(URLError.Code), pending }
-    let reply: Reply
+    private var stored: Reply
     private let lock = NSLock()
     private var received: [(URLRequest, Data)] = []
     private var stopped = 0
-    init(_ reply: Reply) { self.reply = reply }
+    init(_ reply: Reply) { stored = reply }
+    var reply: Reply {
+        get { lock.lock(); defer { lock.unlock() }; return stored }
+        set { lock.lock(); stored = newValue; lock.unlock() }
+    }
     var requests: [(URLRequest, Data)] { lock.lock(); defer { lock.unlock() }; return received }
     var stopCount: Int { lock.lock(); defer { lock.unlock() }; return stopped }
     func stop() { lock.lock(); stopped += 1; lock.unlock() }
@@ -95,7 +99,8 @@ enum TranscriptionClientChecks {
             configuration.protocolClasses = [TranscriptionURLProtocol.self]
             let transport = URLSession(configuration: configuration)
             defer { transport.invalidateAndCancel(); TranscriptionURLProtocol.remove(host: host) }
-            let client = FeedbackClient(endpoint: URL(string: "https://\(host)/v1/chat/completions"), session: transport)
+            let client = FeedbackClient(endpoint: URL(string: "https://\(host)/v1/chat/completions"), service: .openAI,
+                                        session: transport)
             let task = Task { try await client.analyze(FeedbackChecks.lesson.original, apiKey: "fixture-key") }
             if index == 6 {
                 try await eventually { fixture.requests.count == 1 }
@@ -195,6 +200,23 @@ enum TranscriptionClientChecks {
         do { _ = try await unset.transcribe(Data([1]), model: .voxtralSmallTranscribe, apiKey: "fixture-mistral"); try unitExpect(false) }
         catch { try unitEqual(error as? TranscriptionError, .invalidEndpoint) }
         try unitEqual(openAI.requests.count, 1) // never falls back to the other provider
+        // A refusal names the service and passes on its own explanation, in Mistral's shapes too.
+        for (body, message) in [(#"{"object":"error","message":"No credits left in this\n workspace.","type":"payment_required"}"#,
+                                 Optional("No credits left in this workspace.")),
+                                (#"{"detail":[{"msg":"Payment required"}]}"#, "Payment required"),
+                                ("", nil)] {
+            mistral.reply = .response(402, Data(body.utf8))
+            do { _ = try await client.transcribe(Data([1]), model: .voxtralSmallTranscribe, apiKey: "fixture-mistral"); try unitExpect(false) }
+            catch { try unitEqual(error as? TranscriptionError, .request(status: 402, service: "Mistral", message: message)) }
+        }
+        try unitEqual(TranscriptionError.request(status: 402, service: "Mistral").errorDescription,
+            "Mistral needs credits or a payment method on the account that owns this key (HTTP 402).")
+        try unitEqual(TranscriptionError.request(status: 402, service: "Mistral", message: "No credits.").errorDescription,
+            "Mistral refused the recording (HTTP 402): No credits.")
+        // Keys quoted back in an error never reach the screen, and long text is cut to one line.
+        try unitEqual(TranscriptionClient.serviceMessage(Data(#"{"message":"Bad key sk-proj-abcdef123456 for org"}"#.utf8)),
+                      "Bad key [hidden] for org")
+        try unitEqual(TranscriptionClient.serviceMessage(Data(#"{"message":"\#(String(repeating: "a ", count: 150))"}"#.utf8))?.count, 200)
         try unitEqual(ModelOption.voxtralSmallTranscribe.provider, .mistral)
         try unitEqual(ModelOption.gptTranscribe.provider, .openAI)
         try unitEqual(ModelOption.gpt4oMiniTranscribe.provider, .openAI)
@@ -203,8 +225,11 @@ enum TranscriptionClientChecks {
     static func responseErrors() async throws {
         let cases: [(Int, String, TranscriptionError)] = [
             (401, "secret body must not be shown", .authentication), (403, "", .authentication),
-            (429, "", .rateLimited), (400, "", .request(status: 400)), (500, "", .request(status: 500)),
-            (307, "", .request(status: 307)), (200, "not JSON", .invalidResponse),
+            (429, "", .rateLimited), (400, "", .request(status: 400, service: "OpenAI")),
+            (500, "<html>Bad gateway</html>", .request(status: 500, service: "OpenAI")),
+            (307, "", .request(status: 307, service: "OpenAI")),
+            (400, #"{"error":{"message":"Invalid file format.","type":"invalid_request_error"}}"#,
+             .request(status: 400, service: "OpenAI", message: "Invalid file format.")), (200, "not JSON", .invalidResponse),
             (200, "{}", .invalidResponse), (200, "{\"text\":\" \\n\"}", .emptyTranscript),
         ]
         for (status, data, expected) in cases {
@@ -291,8 +316,86 @@ enum TranscriptionClientChecks {
         }
     }
 
+    /// Claude gets the same request in its own shape, and its reply reaches the same parser.
+    static func claudeFeedbackContract() async throws {
+        let content = try FeedbackClient.structuredContent(FeedbackChecks.reply(corrections: [FeedbackChecks.wire(FeedbackChecks.lesson)]))
+        func claudeReply(_ stop: String, text: String) throws -> Data {
+            try JSONSerialization.data(withJSONObject: [
+                "type": "message", "role": "assistant", "model": "claude-opus-5-5", "stop_reason": stop,
+                "content": [["type": "thinking", "thinking": "", "signature": "sig"], ["type": "text", "text": text]]])
+        }
+        let cases: [(HTTPFixture.Reply, FeedbackError?)] = [
+            (.response(200, try claudeReply("end_turn", text: String(decoding: content, as: UTF8.self))), nil),
+            (.response(200, try claudeReply("max_tokens", text: "{")), .incompleteResponse),
+            (.response(200, try claudeReply("refusal", text: "")), .invalidResponse),
+            (.response(400, Data(#"{"type":"error","error":{"type":"invalid_request_error","message":"Your credit balance is too low."}}"#.utf8)),
+             .service(name: "Claude", status: 400, message: "Your credit balance is too low.")),
+            (.response(401, Data(#"{"type":"error","error":{"message":"invalid x-api-key"}}"#.utf8)), .authentication),
+            (.response(529, Data(#"{"type":"error","error":{"type":"overloaded_error","message":"Overloaded"}}"#.utf8)), .network),
+        ]
+        for (reply, expected) in cases {
+            let host = "\(UUID().uuidString.lowercased()).invalid"
+            let fixture = HTTPFixture(reply)
+            TranscriptionURLProtocol.register(fixture, host: host)
+            let configuration = URLSessionConfiguration.ephemeral
+            configuration.protocolClasses = [TranscriptionURLProtocol.self]
+            let transport = URLSession(configuration: configuration)
+            defer { transport.invalidateAndCancel(); TranscriptionURLProtocol.remove(host: host) }
+            let client = FeedbackClient(endpoint: nil, anthropicEndpoint: URL(string: "https://\(host)/v1/messages"),
+                                        service: .anthropic, claudeModel: .sonnet, session: transport)
+            do {
+                let analysis = try await client.analyze(FeedbackChecks.lesson.original, apiKey: "fixture-claude")
+                try unitExpect(expected == nil)
+                try unitEqual(analysis.feedback, [FeedbackChecks.lesson])
+            } catch { try unitEqual(error as? FeedbackError, expected) }
+            try unitEqual(fixture.requests.count, 1)
+            let request = fixture.requests[0].0
+            try unitEqual(request.url?.path, "/v1/messages")
+            try unitEqual(request.value(forHTTPHeaderField: "x-api-key"), "fixture-claude")
+            try unitExpect(request.value(forHTTPHeaderField: "Authorization") == nil)
+            try unitEqual(request.value(forHTTPHeaderField: "anthropic-version"), "2026-10-21")
+            try unitEqual(request.value(forHTTPHeaderField: "anthropic-beta"), "server-side-fallback-2026-07-01")
+            let body = try JSONSerialization.jsonObject(with: fixture.requests[0].1) as! [String: Any]
+            try unitEqual(Set(body.keys), ["model", "max_tokens", "system", "messages", "output_config", "fallbacks"])
+            try unitEqual(body["model"] as? String, "claude-sonnet-5-5")
+            try unitEqual(body["fallbacks"] as? String, "default")
+            let system = (body["system"] as! [[String: Any]])[0]
+            try unitEqual(system["text"] as? String, FeedbackClient.instructions)
+            try unitEqual(system["cache_control"] as? [String: String], ["type": "ephemeral"])
+            let user = (body["messages"] as! [[String: Any]])[0]
+            let input = try JSONSerialization.jsonObject(with: Data((user["content"] as! String).utf8)) as! [String: Any]
+            try unitEqual(input["transcript"] as? String, FeedbackChecks.lesson.original)
+            let output = body["output_config"] as! [String: Any]
+            try unitEqual(output["effort"] as? String, "low")
+            let format = output["format"] as! [String: Any]
+            try unitEqual(format["type"] as? String, "json_schema")
+            // Claude takes anyOf where the OpenAI schema lists several types.
+            let schema = String(decoding: try JSONSerialization.data(withJSONObject: format["schema"]!), as: UTF8.self)
+            try unitExpect(!schema.contains(#""type":["#))
+        }
+        // The other requests share the translation: a second try and a practice check.
+        for body in [try RetryClient.requestBody(first: "a", fixes: [FeedbackChecks.lesson], second: "b"),
+                     try PracticeClient.checkBody("x", item: CoachChecks.items[0], habit: CoachChecks.habit)] {
+            let claude = try JSONSerialization.jsonObject(with: FeedbackClient.anthropicBody(fromChat: body)) as! [String: Any]
+            let text = String(decoding: try JSONSerialization.data(withJSONObject: claude), as: UTF8.self)
+            try unitExpect(!text.contains(#""type":["#) && text.contains(#""anyOf""#))
+        }
+        // Haiku 5.5 has no server-side fallback, so neither the field nor its beta is sent.
+        let chat = try RetryClient.requestBody(first: "a", fixes: [FeedbackChecks.lesson], second: "b")
+        let haiku = try JSONSerialization.jsonObject(with: FeedbackClient.anthropicBody(fromChat: chat, model: .haiku)) as! [String: Any]
+        try unitEqual(haiku["model"] as? String, "claude-haiku-5-5")
+        try unitExpect(haiku["fallbacks"] == nil)
+        let opus = try JSONSerialization.jsonObject(with: FeedbackClient.anthropicBody(fromChat: chat, model: .opus)) as! [String: Any]
+        try unitEqual(opus["fallbacks"] as? String, "default")
+        try unitEqual(ClaudeModel.fromRawOrDefault("unknown"), .sonnet)
+        try unitEqual(FeedbackService.fromRawOrDefault("anthropic"), .anthropic)
+        try unitEqual(FeedbackService.fromRawOrDefault("unknown"), .openAI)
+        try unitEqual(FeedbackService.anthropic.keyProvider.environmentVariable, "ANTHROPIC_API_KEY")
+    }
+
     static let all: [(String, @MainActor () async throws -> Void)] = [
         ("feedback: HTTP contract, authentication, rate limits, timeout and cancellation", feedbackHTTPContract),
+        ("feedback: Claude request shape, reply translation and its own error messages", claudeFeedbackContract),
         ("transcription: multipart bytes, Unicode response and request limits", multipartAndSuccess),
         ("transcription: Voxtral goes to Mistral with its own key, GPT models to OpenAI", mistralRouting),
         ("transcription: HTTP, malformed and empty responses without retries", responseErrors),
@@ -305,6 +408,7 @@ enum TranscriptionClientChecks {
 #if !VOXA_STANDALONE_TESTS
 final class TranscriptionClientTests: XCTestCase {
     func testFeedbackHTTPContract() async throws { try await TranscriptionClientChecks.feedbackHTTPContract() }
+    func testClaudeFeedbackContract() async throws { try await TranscriptionClientChecks.claudeFeedbackContract() }
     func testMultipartAndSuccess() async throws { try await TranscriptionClientChecks.multipartAndSuccess() }
     func testMistralRouting() async throws { try await TranscriptionClientChecks.mistralRouting() }
     func testResponseErrors() async throws { try await TranscriptionClientChecks.responseErrors() }

@@ -12,7 +12,7 @@ let package = Package(
     targets: [
         .executableTarget(
             name: "Voxa",
-            resources: [.copy("Resources/Sounds")]
+            resources: [.copy("Resources/Sounds"), .copy("Resources/Fonts")]
         ),
         .testTarget(
             name: "VoxaTests",
