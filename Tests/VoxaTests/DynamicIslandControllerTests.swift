@@ -193,11 +193,6 @@ enum DynamicIslandControllerChecks {
         try unitEqual(panel.frame.minY, reviewFrame.minY)
         try unitExpect(feedback.toggleComparison())
         try await waitFor { panel.isVisible && panel.frame == reviewFrame }
-        // Practice returns to the same host and size.
-        feedback.setPracticeActive(true)
-        try await waitFor { !panel.isVisible }
-        feedback.setPracticeActive(false)
-        try await waitFor { panel.isVisible && panel.frame == reviewFrame }
         try expectBottomPlacement(panel)
         await feedback.shutdown()
     }

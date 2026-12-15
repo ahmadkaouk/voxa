@@ -76,7 +76,7 @@ PLIST
         Sources/Voxa/EnglishFeedback.swift Sources/Voxa/FeedbackClient.swift
         Sources/Voxa/FeedbackController.swift Sources/Voxa/IslandPresentation.swift
         Sources/Voxa/LearningAssessment.swift
-        Sources/Voxa/Coach.swift Sources/Voxa/Retry.swift Sources/Voxa/PracticeSession.swift
+        Sources/Voxa/Coach.swift Sources/Voxa/Retry.swift
         Tests/VoxaTests/NativeSetupTests.swift Tests/VoxaTests/UnitChecksSupport.swift
         Tests/VoxaTests/NativePipelineChecksSupport.swift Tests/VoxaTests/DictationSessionTests.swift
         Tests/VoxaTests/LiveTranscriptionTests.swift

@@ -187,7 +187,7 @@ struct FeedbackClient: FeedbackAnalyzing {
         return try Self.parse(try await response(body: body, apiKey: apiKey), transcript: transcript)
     }
 
-    /// Shared transport for feedback, second tries and practice; same endpoint and privacy boundaries.
+    /// Shared transport for feedback and second tries; same endpoint and privacy boundaries.
     /// `body` is always in the OpenAI chat shape built by `structuredRequest`, and the reply always
     /// comes back in that shape: with Claude, both are translated here, so every parser stays the same.
     func response(body: Data, apiKey: String) async throws -> Data {

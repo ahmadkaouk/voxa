@@ -6,7 +6,7 @@ enum RecordingOrigin {
 }
 
 /// A service Voxa keeps an API key for. OpenAI and Mistral transcribe; OpenAI or Anthropic (Claude)
-/// handle English feedback, Say it again and practice, whichever `FeedbackService` is chosen.
+/// handle English feedback and Say it again, whichever `FeedbackService` is chosen.
 enum TranscriptionProvider: String, CaseIterable, Identifiable, Sendable {
     case openAI, mistral, anthropic
 
@@ -27,7 +27,7 @@ enum TranscriptionProvider: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Who writes English feedback, checks a second try and runs practice.
+/// Who writes English feedback, and checks a second try.
 enum FeedbackService: String, CaseIterable, Identifiable, Sendable {
     case openAI = "openai"
     case anthropic
@@ -109,7 +109,7 @@ enum ModelOption: String, CaseIterable, Identifiable, Sendable {
     var isLive: Bool { self == .voxtralRealtime }
 
     /// The model that takes a finished recording: for a live model, the one that steps in when the
-    /// live connection fails, and the one that hears spoken practice answers.
+    /// live connection fails.
     var uploadModel: ModelOption { self == .voxtralRealtime ? .voxtralSmallTranscribe : self }
 
     var provider: TranscriptionProvider {

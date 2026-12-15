@@ -15,7 +15,7 @@ enum CoachTab: String, CaseIterable, Identifiable {
     }
 }
 
-/// Things to talk about for a minute when practising alone.
+/// Things to talk about for a minute when speaking freely.
 enum CoachTopics {
     static let all = [
         "Explain how a hash map handles collisions.",
@@ -42,10 +42,9 @@ struct VoxaCoachView: View {
     @ObservedObject var controller: AppController
 
     var body: some View {
-        CoachWindowView(coach: controller.feedback.coach, canPractise: controller.canOpenPractice,
-                        canSpeak: controller.canSpeakFreely,
+        CoachWindowView(coach: controller.feedback.coach, canSpeak: controller.canSpeakFreely,
                         feedbackEnabled: controller.preferences.englishFeedbackEnabled,
-                        onPractise: controller.startPractice, onSpeakFreely: { controller.startQuietRecording() })
+                        onSpeakFreely: { controller.startQuietRecording() })
     }
 }
 
@@ -53,11 +52,9 @@ struct VoxaCoachView: View {
 /// whether the speaker is improving.
 struct CoachWindowView: View {
     @ObservedObject var coach: Coach
-    var canPractise = true
     var canSpeak = true
     var feedbackEnabled = true
     var now = Date()
-    var onPractise: (Habit) -> Void = { _ in }
     var onSpeakFreely: () -> Void = {}
     @CoachViewState private var tab: CoachTab
     @CoachViewState private var search = ""
@@ -65,12 +62,12 @@ struct CoachWindowView: View {
     @CoachViewState private var topic: Int
     @CoachViewState private var confirmClear = false
 
-    init(coach: Coach, canPractise: Bool = true, canSpeak: Bool = true, feedbackEnabled: Bool = true, now: Date = Date(),
-         onPractise: @escaping (Habit) -> Void = { _ in }, onSpeakFreely: @escaping () -> Void = {},
+    init(coach: Coach, canSpeak: Bool = true, feedbackEnabled: Bool = true, now: Date = Date(),
+         onSpeakFreely: @escaping () -> Void = {},
          initialTab: CoachTab = .today, initialExpanded: String? = nil, initialTopic: Int? = nil) {
-        self.coach = coach; self.canPractise = canPractise; self.canSpeak = canSpeak
+        self.coach = coach; self.canSpeak = canSpeak
         self.feedbackEnabled = feedbackEnabled; self.now = now
-        self.onPractise = onPractise; self.onSpeakFreely = onSpeakFreely
+        self.onSpeakFreely = onSpeakFreely
         _tab = .init(initialValue: initialTab)
         _expanded = .init(initialValue: initialExpanded)
         // A different topic each day, without keeping any state.
@@ -176,18 +173,8 @@ struct CoachWindowView: View {
                     Text(focus.rule).font(Look.text(13)).lineSpacing(2).foregroundStyle(Look.heroSecondary)
                         .fixedSize(horizontal: false, vertical: true).padding(.top, 12)
                 }
-                HStack(spacing: 20) {
-                    Button { onPractise(focus) } label: {
-                        HStack(spacing: 9) {
-                            Image(systemName: "mic").font(.system(size: 14, weight: .semibold))
-                            Text("Practise · 2 min")
-                        }
-                    }
-                    .buttonStyle(LookButtonStyle(kind: .lime, height: 46)).disabled(!canPractise)
-                    Button("Change focus") { tab = .habits }
-                        .buttonStyle(LookLinkStyle(color: Look.heroSecondary))
-                }
-                .padding(.top, 26)
+                Button("Change focus") { tab = .habits }
+                    .buttonStyle(LookLinkStyle(color: Look.heroSecondary)).padding(.top, 22)
             }
             Spacer(minLength: 0)
             GoalRing(value: document.streak(for: focus.id), goal: CoachDocument.goal)
@@ -370,7 +357,7 @@ struct CoachWindowView: View {
             }
             .buttonStyle(.plain)
             .accessibilityLabel(habit.title)
-            .accessibilityHint(open ? "Hides the details" : "Shows the rule, your examples and practice")
+            .accessibilityHint(open ? "Hides the details" : "Shows the rule and your examples")
             if open { habitDetail(habit).padding(.bottom, 14) }
         }
     }
@@ -395,17 +382,9 @@ struct CoachWindowView: View {
                 }
             }
             .fixedSize(horizontal: false, vertical: true)
-            HStack(spacing: 18) {
-                Button { onPractise(habit) } label: {
-                    HStack(spacing: 8) {
-                        Image(systemName: "mic").font(.system(size: 12, weight: .semibold))
-                        Text("Practise this")
-                    }
-                }
-                .buttonStyle(LookButtonStyle(kind: .solid, height: 36)).disabled(!canPractise)
-                if habit.id != focus?.id {
-                    Button("Make it my focus") { coach.setFocus(habit.id) }.buttonStyle(LookLinkStyle())
-                }
+            if habit.id != focus?.id {
+                Button("Make it my focus") { coach.setFocus(habit.id) }
+                    .buttonStyle(LookButtonStyle(kind: .outline, height: 34))
             }
         }
         .padding(.horizontal, 18).padding(.vertical, 16)
@@ -455,8 +434,8 @@ struct CoachWindowView: View {
 
         HStack(spacing: 16) {
             tile("\(document.minutesSpoken(since: weekStart)) min", "spoken this week")
-            let sessions = document.practiceSessions(since: weekStart)
-            tile("\(sessions) \(sessions == 1 ? "session" : "sessions")", "of practice this week")
+            let reviewed = document.records.filter { $0.date >= weekStart }
+            tile("\(reviewed.filter { $0.mistakes == 0 }.count) of \(reviewed.count)", "dictations with no mistakes this week")
             tile("\(document.fixed.count) \(document.fixed.count == 1 ? "habit" : "habits")", "fixed so far")
         }
 

@@ -29,7 +29,7 @@ enum SettingsPane: String, CaseIterable, Identifiable {
         switch self {
         case .general: keywords = "permissions microphone accessibility input monitoring access system settings"
         case .shortcuts: keywords = "keyboard start stop finish send save feedback cancel close escape"
-        case .privacy: keywords = "English feedback practice nearby text context excluded apps data storage retention"
+        case .privacy: keywords = "English feedback nearby text context excluded apps data storage retention"
         case .apiKey: keywords = "OpenAI Mistral Voxtral Anthropic Claude English feedback service API key connection credentials storage Keychain"
         }
         return query.isEmpty || (title + " " + keywords).localizedStandardContains(query)
@@ -64,7 +64,7 @@ struct SettingsShortcutRow: View {
     }
 }
 
-/// One key per transcription service. English feedback and practice checks always use OpenAI.
+/// One key per service. English feedback uses the service chosen at the top.
 struct APIKeySettingsView: View {
     let source: String
     let selectedProvider: TranscriptionProvider
@@ -84,7 +84,7 @@ struct APIKeySettingsView: View {
     var body: some View {
         SettingsPage(title: "API Keys", subtitle: "Connect the services used for dictation and English feedback.") {
             SettingsCard(title: "English feedback",
-                         footer: "Writes your reviews, checks Say it again and runs practice. Transcription is set by the Model menu.") {
+                         footer: "Writes your reviews, and checks Say it again. Transcription is set by the Model menu.") {
                 SettingsRow(title: "Service", detail: feedbackService == .openAI ? "OpenAI · \(FeedbackClient.model)" : "Anthropic",
                             divider: false) {
                     segments(FeedbackService.allCases, selected: feedbackService, title: \.name, action: onFeedbackService)
@@ -103,7 +103,7 @@ struct APIKeySettingsView: View {
             keyCard(.openAI, input: $openAIInput,
                     use: "Used for dictation with GPT models, and for English feedback when OpenAI is chosen above.")
             keyCard(.anthropic, input: anthropicInput,
-                    use: "Used for English feedback, Say it again and practice when Claude is chosen above. Claude doesn’t transcribe audio.")
+                    use: "Used for English feedback and Say it again when Claude is chosen above. Claude doesn’t transcribe audio.")
             keyCard(.mistral, input: $mistralInput,
                     use: "Used only for dictation with Voxtral.")
         }

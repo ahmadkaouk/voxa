@@ -97,7 +97,7 @@ enum CoachTrend: Equatable, Sendable {
 
 /// Everything the coach remembers, and every rule about it. Pure, so it is easy to check.
 struct CoachDocument: Codable, Equatable, Sendable {
-    static let recordLimit = 3_000, habitLimit = 200, practiceLimit = 1_000
+    static let recordLimit = 3_000, habitLimit = 200
     /// Clean uses in a row that retire a habit.
     static let goal = 5
     /// Corrections before a mistake counts as a habit worth showing.
@@ -112,12 +112,11 @@ struct CoachDocument: Codable, Equatable, Sendable {
     var records: [CoachRecord] = []
     /// The habit the speaker chose to work on; nil lets the coach pick.
     var focus: String?
-    /// Finished practice sessions, newest first.
-    var practice: [Date] = []
+    /// From an exercise feature that no longer exists. Kept so earlier versions can still open the file.
+    private var practice: [Date] = []
 
     var isValid: Bool {
         version == 1 && habits.count <= Self.habitLimit && records.count <= Self.recordLimit
-            && practice.count <= Self.practiceLimit
             && Set(habits.map(\.id)).count == habits.count && habits.allSatisfy(\.isValid)
             && Set(records.map(\.id)).count == records.count && records.allSatisfy(\.isValid)
     }
@@ -235,11 +234,6 @@ struct CoachDocument: Codable, Equatable, Sendable {
         }
     }
 
-    mutating func recordPractice(at date: Date) {
-        practice.insert(date, at: 0)
-        if practice.count > Self.practiceLimit { practice.removeLast(practice.count - Self.practiceLimit) }
-    }
-
     // MARK: Progress
 
     /// The last `count` calendar weeks, oldest first; the last one is the week containing `now`.
@@ -257,8 +251,6 @@ struct CoachDocument: Codable, Equatable, Sendable {
     func minutesSpoken(since start: Date) -> Int {
         Int((records.filter { $0.date >= start }.reduce(0) { $0 + $1.seconds } / 60).rounded())
     }
-
-    func practiceSessions(since start: Date) -> Int { practice.filter { $0 >= start }.count }
 
     /// Slips per 1,000 words between two dates; nil without enough speech.
     func slipRate(for id: String, from start: Date, to end: Date) -> Double? {
@@ -361,8 +353,6 @@ final class Coach: ObservableObject {
     }
 
     func setFocus(_ id: String?) { mutate { $0.focus = id } }
-
-    func recordPractice(at date: Date = Date()) { mutate { $0.recordPractice(at: date) } }
 
     func clear() {
         guard ready else { return }

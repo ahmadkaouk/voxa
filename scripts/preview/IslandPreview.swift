@@ -98,7 +98,6 @@ private final class IslandFixtures: ObservableObject {
     @Published var scenario: IslandScenario = .grouped
     @Published private(set) var step = IslandStep.ready
     @Published private(set) var isPlaying = false
-    @Published private(set) var practicing = false
     @Published var notice: String?
     private var task: Task<Void, Never>?
     private var timer: Timer?
@@ -131,12 +130,9 @@ private final class IslandFixtures: ObservableObject {
         activity.onStart = { [weak self] in self?.show(.listening) }
         activity.onToggleSize = { [weak self] in self?.activity.minimized.toggle() }
         activity.onCancel = { [weak self] in self?.cancel() }
-        activity.onStop = { [weak self] in
-            guard let self else { return }
-            if self.practicing { self.finishPractice() } else { self.finish() }
-        }
+        activity.onStop = { [weak self] in self?.finish() }
         reviewSubscription = feedback.$panelVisible.dropFirst().sink { [weak self] visible in
-            guard let self, !visible, self.step.isFeedback, !self.practicing else { return }
+            guard let self, !visible, self.step.isFeedback else { return }
             self.present(.ready)
             self.notice = "Review closed. Start a preview or replay the flow."
         }
@@ -144,7 +140,7 @@ private final class IslandFixtures: ObservableObject {
 
     private func reset(analysisDelay: Duration = .milliseconds(180)) {
         task?.cancel(); task = nil
-        isPlaying = false; practicing = false; notice = nil; step = .ready
+        isPlaying = false; notice = nil; step = .ready
         reviewSubscription = nil
         let old = feedback
         old.setEnabled(false)
@@ -250,50 +246,9 @@ private final class IslandFixtures: ObservableObject {
 
     func cancel() {
         task?.cancel(); task = nil; isPlaying = false
-        if practicing {
-            practicing = false
-            feedback.setPracticeActive(false)
-            present(.feedback)
-        } else {
-            feedback.setEnabled(false)
-            feedback.updateDictation(.idle)
-            present(.ready)
-        }
-    }
-
-    private func practice(_ wording: String) {
-        task?.cancel()
-        practicing = true; isPlaying = true
-        feedback.setPracticeActive(true)
-        present(.listening)
-        activity.content = .init(title: "Practising", subtitle: wording)
-        notice = "Practice: “\(wording)”"
-        task = Task { [weak self] in
-            do {
-                try await Task.sleep(for: .seconds(3))
-                guard let self, !Task.isCancelled else { return }
-                try await self.completePractice()
-            } catch { return }
-        }
-    }
-
-    private func finishPractice() {
-        task?.cancel()
-        task = Task { [weak self] in
-            guard let self else { return }
-            do { try await self.completePractice() } catch { return }
-        }
-    }
-
-    private func completePractice() async throws {
-        present(.transcribing)
-        activity.content = .init(title: "Checking practice", subtitle: nil)
-        try await Task.sleep(for: .milliseconds(900))
-        try Task.checkCancellation()
-        practicing = false; isPlaying = false
-        feedback.setPracticeActive(false)
-        present(.feedback)
-        notice = "Practice complete. Your review is still here."
+        feedback.setEnabled(false)
+        feedback.updateDictation(.idle)
+        present(.ready)
     }
 
     func stop() {

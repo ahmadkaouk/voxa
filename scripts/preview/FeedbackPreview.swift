@@ -14,27 +14,6 @@ private struct PreviewRetry: RetryChecking {
     }
 }
 
-private actor PreviewRecorder: DictationRecording {
-    func start(id: UUID, limit: TimeInterval, onAudio: (@Sendable (Data) -> Void)?) async throws {}
-    func stop(id: UUID) async throws -> Data { Data() }
-    func cancel(id: UUID) async {}
-    func snapshot() async -> AudioRecorderSnapshot { AudioRecorderSnapshot() }
-}
-
-private struct PreviewTranscriber: DictationTranscribing {
-    func transcribe(_ audio: Data, model: ModelOption, apiKey: String, timing: TranscriptionTiming?) async throws -> String { "" }
-}
-
-private struct PreviewPractice: PracticeCoaching {
-    let items: [PracticeItem]
-    func items(for habit: Habit, apiKey: String) async throws -> [PracticeItem] { items }
-    func check(_ said: String, item: PracticeItem, habit: Habit, apiKey: String) async throws -> PracticeCheck {
-        EnglishText.spokenWords(said) == EnglishText.spokenWords(item.answer)
-            ? PracticeCheck(outcome: .right, better: nil, why: "The helper word comes before “we”.")
-            : PracticeCheck(outcome: .almost, better: item.answer, why: "“Do” comes right after “why”, before “we”.")
-    }
-}
-
 /// Renders the coach's shipping views with synthetic fixtures. No microphone, credentials,
 /// network or user history.
 @main
@@ -111,7 +90,6 @@ private enum FeedbackPreview {
         }
         document.records.sort { $0.date > $1.date }
         document.focus = questions
-        document.practice = (0..<4).map { now.addingTimeInterval(-Double($0) * 0.5 * day - 600) }
         return document
     }
 
@@ -144,18 +122,6 @@ private enum FeedbackPreview {
         ])
     }
 
-    static let items = [
-        PracticeItem(kind: .sayItRight, label: "Say it right", prompt: "Why we need two pointers here?",
-                     answer: "Why do we need two pointers here?"),
-        PracticeItem(kind: .change, label: "Ask it as a yes/no question", prompt: "We can avoid the extra pass.",
-                     answer: "Can we avoid the extra pass?"),
-        PracticeItem(kind: .change, label: "Ask it as a yes/no question", prompt: "The array is already sorted.",
-                     answer: "Is the array already sorted?"),
-        PracticeItem(kind: .change, label: "Ask how", prompt: "We handle duplicates.", answer: "How do we handle duplicates?"),
-        PracticeItem(kind: .use, label: "Use it", prompt: "Ask a teammate what this function returns.",
-                     answer: "What does this function return?"),
-    ]
-
     static let outcomes = [
         RetryOutcome(status: .fixed, evidence: "How can we avoid", better: nil),
         RetryOutcome(status: .still, evidence: "each value in hash map", better: "each value in a hash map"),
@@ -185,7 +151,6 @@ private enum FeedbackPreview {
                                  name: "coach-\(tab.rawValue)" + suffix, scheme: scheme)
             }
         }
-        try await practice(now: now)
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "-dark" : ""
             for pane in SettingsPane.allCases {
@@ -255,38 +220,6 @@ private enum FeedbackPreview {
         try await shot("small-finishing", finishing, .processing)
         try await shot("reviewing", model(), .reviewing)
         try await shot("done", model(), .completion)
-    }
-
-    /// One session from the first exercise to the summary, with a miss that is fixed on the second try.
-    @MainActor static func practice(now: Date) async throws {
-        let document = document(now: now)
-        let session = PracticeSession(recorder: PreviewRecorder(), transcriber: PreviewTranscriber(),
-                                      coach: PreviewPractice(items: items))
-        session.prepare = { _ in PracticeCredentials(apiKey: "synthetic-preview", model: .gptTranscribe) }
-        func settle() async throws {
-            for _ in 0..<200 where session.isBusy { try await Task.sleep(nanoseconds: 5_000_000) }
-        }
-        func shot(_ name: String) async throws {
-            let view = PracticeSessionView(session: session, strip: document.strip(for: questions),
-                                           streak: document.streak(for: questions)).frame(width: 640, height: 560)
-            try await render(view, name: "practice-" + name, scheme: .light)
-        }
-        guard let habit = document.habit(questions), session.open(habit) else { throw FeedbackError.invalidResponse }
-        try await settle()
-        try await shot("say-it-right")
-        session.submitTyped("Why we do need two pointers here?"); try await settle()
-        try await shot("almost")
-        session.tryAgain(); session.submitTyped(items[0].answer); try await settle()
-        try await shot("right")
-        session.next()
-        try await shot("question")
-        for item in items.dropFirst() {
-            session.submitTyped(item.answer); try await settle()
-            session.next()
-        }
-        guard session.phase == .finished else { throw FeedbackError.invalidResponse }
-        try await shot("finished")
-        session.close()
     }
 
     @MainActor static func review(now: Date) async throws -> FeedbackController {

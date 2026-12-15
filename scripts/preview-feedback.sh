@@ -1,6 +1,5 @@
 #!/usr/bin/env bash
-# Renders the review, the Coach window, practice and the Shortcuts page with synthetic
-# fixtures, in light and dark. No microphone, Keychain, network or user history.
+# Renders the review, the Coach window and Settings with synthetic fixtures, in light and dark. No microphone, Keychain, network or user history.
 set -euo pipefail
 ROOT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")/.." && pwd)"
 BUILD_DIR="$ROOT_DIR/.build/feedback-previews"

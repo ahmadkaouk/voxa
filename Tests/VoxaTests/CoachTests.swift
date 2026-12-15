@@ -6,92 +6,6 @@ import XCTest
 #endif
 
 @MainActor
-private final class PracticeRecorderFixture: DictationRecording {
-    var current = AudioRecorderSnapshot()
-    var starts = 0
-    var stops = 0
-    var cancels = 0
-    var limit: TimeInterval?
-    var failed = false
-    var startGate: PipelineGate?
-    func start(id: UUID, limit: TimeInterval, onAudio: (@Sendable (Data) -> Void)?) async throws {
-        starts += 1; self.limit = limit
-        current = AudioRecorderSnapshot(id: id, phase: .starting)
-        await startGate?.wait()
-        if failed { throw AudioRecorderError.microphonePermission }
-        guard current.id == id, current.phase != .idle else { throw AudioRecorderError.cancelled }
-        current.phase = .recording
-    }
-    func stop(id: UUID) async throws -> Data { stops += 1; return Data([1, 2, 3]) }
-    func cancel(id: UUID) async { cancels += 1; if current.id == id { current.phase = .idle } }
-    func snapshot() async -> AudioRecorderSnapshot { current }
-}
-
-@MainActor
-private final class PracticeTranscriberFixture: DictationTranscribing {
-    var calls = 0
-    var text = "Can we avoid the extra pass?"
-    var gate: PipelineGate?
-    func transcribe(_ audio: Data, model: ModelOption, apiKey: String, timing: TranscriptionTiming?) async throws -> String {
-        calls += 1; await gate?.wait(); return text
-    }
-}
-
-@MainActor
-private final class PracticeCoachFixture: PracticeCoaching {
-    var items = CoachChecks.items
-    var outcome: PracticeCheck.Outcome = .right
-    var failItems = false
-    var gate: PipelineGate?
-    var requests = 0
-    var checked: [String] = []
-    func items(for habit: Habit, apiKey: String) async throws -> [PracticeItem] {
-        requests += 1
-        if failItems { throw FeedbackError.network }
-        return items
-    }
-    func check(_ said: String, item: PracticeItem, habit: Habit, apiKey: String) async throws -> PracticeCheck {
-        checked.append(said)
-        let result = PracticeCheck(outcome: outcome, better: outcome == .almost ? item.answer : nil, why: "Because of the rule.")
-        await gate?.wait()
-        return result
-    }
-}
-
-@MainActor
-private final class PracticeFixture {
-    let recorder = PracticeRecorderFixture()
-    let transcriber = PracticeTranscriberFixture()
-    let coach = PracticeCoachFixture()
-    var time = 0.0
-    var preparations: [Bool] = []
-    var permissionGate: PipelineGate?
-    var finished = 0
-    lazy var session: PracticeSession = {
-        let value = PracticeSession(recorder: recorder, transcriber: transcriber, coach: coach,
-            clock: DictationClock(now: { [unowned self] in self.time }, pause: { _ in
-                try await Task.sleep(nanoseconds: 1_000_000)
-            }))
-        value.prepare = { [unowned self] microphone in
-            self.preparations.append(microphone)
-            await self.permissionGate?.wait()
-            return PracticeCredentials(apiKey: "fixture", model: .gptTranscribe)
-        }
-        value.onFinished = { [unowned self] in self.finished += 1 }
-        return value
-    }()
-
-    func open() async throws {
-        try unitExpect(session.open(CoachChecks.habit))
-        try await eventually { self.session.phase == .ready }
-    }
-    func answer(_ text: String = "Can we avoid the extra pass?") async throws {
-        session.submitTyped(text)
-        try await eventually { self.session.phase == .result }
-    }
-}
-
-@MainActor
 enum CoachChecks {
     static let articles = HabitTag(id: nil, title: "Missing a / the", rule: "Say a for one of many.")
     static let articlesID = "missing-a-the"
@@ -101,14 +15,6 @@ enum CoachChecks {
         rule: "In a question, can comes before we.",
         examples: [.init(said: "How we can avoid this?", better: "How can we avoid this?", date: Date(timeIntervalSince1970: 1_800_000_000))],
         firstSeen: Date(timeIntervalSince1970: 1_800_000_000), fixedAt: nil)
-    static let items = [
-        PracticeItem(kind: .sayItRight, label: "Say it right", prompt: "Why we need two pointers here?", answer: "Why do we need two pointers here?"),
-        PracticeItem(kind: .change, label: "Ask it as a yes/no question", prompt: "We can avoid the extra pass.", answer: "Can we avoid the extra pass?"),
-        PracticeItem(kind: .change, label: "Ask it as a yes/no question", prompt: "The array is already sorted.", answer: "Is the array already sorted?"),
-        PracticeItem(kind: .change, label: "Ask how", prompt: "We handle duplicates.", answer: "How do we handle duplicates?"),
-        PracticeItem(kind: .use, label: "Use it", prompt: "Ask a teammate what this function returns.", answer: "What does this function return?"),
-    ]
-
     static func slip(_ tag: HabitTag?, _ said: String = "use hash map", _ better: String = "use a hash map") -> CoachFinding {
         CoachFinding(said: said, better: better, tag: tag)
     }
@@ -210,9 +116,6 @@ enum CoachChecks {
         try unitEqual(weeks.last?.start, calendar.date(from: DateComponents(year: 2026, month: 11, day: 23)))
         try unitEqual(document.minutesSpoken(since: weeks[2].start), 3)
         try unitEqual(document.minutesSpoken(since: weeks[0].start), 6)
-        document.recordPractice(at: now.addingTimeInterval(-day))
-        document.recordPractice(at: now.addingTimeInterval(-9 * day))
-        try unitEqual(document.practiceSessions(since: weeks[2].start), 1)
         try unitExpect(document.weeks(0, now: now, calendar: calendar).isEmpty)
 
         // The last four weeks against the four before them, in slips per 1,000 words.
@@ -275,9 +178,9 @@ enum CoachChecks {
         try unitEqual(memory.document, coach.document)
         // A failed write keeps the change in memory and is retried on request, once.
         memory.failSave = true
-        coach.recordPractice(at: Date(timeIntervalSince1970: 1_800_000_700))
+        coach.ingest(id: UUID(), date: Date(timeIntervalSince1970: 1_800_000_700), words: 8, seconds: 4, findings: [], used: [])
         try await eventually { coach.error != nil }
-        try unitExpect(coach.document.practice.count == 1 && memory.document.practice.isEmpty)
+        try unitExpect(coach.document.records.count == 3 && memory.document.records.count == 2)
         coach.setFocus(articlesID) // Queued behind the failure, not lost.
         memory.failSave = false
         coach.retry()
@@ -352,181 +255,11 @@ enum CoachChecks {
         try unitExpect(outcome.fixed == 1 && outcome.judged == 2)
     }
 
-    static func practiceContracts() throws {
-        let sent = try input(PracticeClient.itemsBody(habit))
-        try unitEqual(sent["habit"] as? [String: String], ["title": habit.title, "rule": habit.rule])
-        try unitEqual(sent["examples"] as? [[String: String]], [["said": "How we can avoid this?", "better": "How can we avoid this?"]])
-        func wire(_ item: PracticeItem) -> [String: Any] {
-            ["kind": item.kind.rawValue, "label": item.label, "prompt": item.prompt, "answer": item.answer]
-        }
-        let same = PracticeItem(kind: .change, label: "Change it", prompt: "We ship today.", answer: "we ship today")
-        try unitExpect(!same.isValid && items.allSatisfy(\.isValid))
-        // A malformed or repeated exercise is dropped on its own, and a session stops at five.
-        let extra = PracticeItem(kind: .use, label: "Use it", prompt: "Ask when the review is due.", answer: "When is the review due?")
-        let parsed = try PracticeClient.parseItems(reply(["items": ([same, items[0]] + items + [extra]).map(wire)]))
-        try unitEqual(parsed, items)
-        do { _ = try PracticeClient.parseItems(reply(["items": [items[0], items[1], same].map(wire)])); try unitExpect(false) }
-        catch let error as FeedbackError { try unitEqual(error, .invalidResponse) }
-        try unitEqual(items[0].hint, "Why do…")
-        try unitEqual(PracticeItem(kind: .use, label: "Use it", prompt: "Agree.", answer: "Yes.").hint, "Yes.")
-
-        let item = items[1], said = "We can avoid the extra pass?"
-        let check = try input(PracticeClient.checkBody(said, item: item, habit: habit))
-        try unitEqual(check["said"] as? String, said)
-        try unitEqual((check["exercise"] as? [String: String])?["answer"], item.answer)
-        func judged(_ outcome: String, _ better: Any, why: String = "Start with can.") throws -> PracticeCheck {
-            try PracticeClient.parseCheck(reply(["outcome": outcome, "better": better, "why": why]), said: said, item: item)
-        }
-        try unitEqual(try judged("right", "ignored"), PracticeCheck(outcome: .right, better: nil, why: "Start with can."))
-        try unitEqual(try judged("almost", "Can we avoid it?").better, "Can we avoid it?")
-        // "Almost" always shows something better: the known answer when the model's changes nothing.
-        try unitEqual(try judged("almost", NSNull()).better, item.answer)
-        try unitEqual(try judged("almost", "we can avoid the extra pass").better, item.answer)
-        try unitEqual(try judged("unclear", "ignored").better, nil)
-        do { _ = try judged("right", NSNull(), why: " "); try unitExpect(false) }
-        catch let error as FeedbackError { try unitEqual(error, .invalidResponse) }
-    }
-
-    // MARK: Practice session
-
-    static func typedPracticeAndMarks() async throws {
-        let f = PracticeFixture()
-        try await f.open()
-        try unitEqual(f.preparations, [false]) // Writing exercises never asks for the microphone.
-        try unitExpect(!f.session.open(habit))  // One session at a time.
-        try unitEqual(f.session.marks, Array(repeating: nil, count: 5))
-        // Right at once.
-        try await f.answer()
-        try unitExpect(f.session.check?.outcome == .right && f.session.answer == "Can we avoid the extra pass?")
-        try unitEqual(f.session.marks[0], .first)
-        f.session.next()
-        try unitExpect(f.session.index == 1 && f.session.phase == .ready && f.session.check == nil)
-        // Not right, then right: counted, but never as a first try.
-        f.coach.outcome = .almost
-        try await f.answer("We can avoid the extra pass?")
-        try unitEqual(f.session.marks[1], .missed)
-        try unitEqual(f.session.check?.better, items[1].answer)
-        f.session.tryAgain()
-        try unitExpect(f.session.phase == .ready && f.session.answer.isEmpty)
-        f.coach.outcome = .right
-        try await f.answer()
-        try unitEqual(f.session.marks[1], .later)
-        f.session.next()
-        // An answer that could not be judged is never held against the speaker.
-        f.coach.outcome = .unclear
-        try await f.answer("Hmm")
-        try unitExpect(f.session.marks[2] == nil)
-        f.session.tryAgain()
-        f.coach.outcome = .right
-        try await f.answer("Is the array already sorted?")
-        try unitEqual(f.session.marks[2], .first)
-        f.session.next()
-        // Skipping, and empty answers that go nowhere.
-        f.session.submitTyped("   ")
-        try unitExpect(f.session.phase == .ready && f.coach.checked.count == 5)
-        f.session.skip()
-        try unitEqual(f.session.marks[3], .skipped)
-        try await f.answer("What does this function return?")
-        try unitEqual(f.finished, 0)
-        f.session.next()
-        try unitExpect(f.session.phase == .finished && f.session.item == nil)
-        try unitEqual(f.session.rightFirstTry, 3)
-        try unitEqual(f.finished, 1)
-        // Another round starts clean and is counted on its own, even when left early.
-        f.session.load()
-        try await eventually { f.session.phase == .ready }
-        try unitExpect(f.session.marks.allSatisfy { $0 == nil } && f.session.index == 0 && f.coach.requests == 2)
-        try await f.answer()
-        f.session.close()
-        try unitEqual(f.finished, 2)
-        try unitExpect(!f.session.isPresented && f.session.items.isEmpty && f.session.habit == nil)
-        // Opened and closed without an answer: not a practice session.
-        try await f.open()
-        f.session.skip()
-        f.session.close()
-        try unitEqual(f.finished, 2)
-        await f.session.shutdown()
-    }
-
-    static func spokenAnswersAndLimit() async throws {
-        let f = PracticeFixture()
-        try await f.open()
-        // Speaking asks for the microphone, with a short limit, and nothing is ever pasted.
-        f.session.record()
-        try await eventually { f.session.phase == .recording }
-        try unitEqual(f.preparations, [false, true])
-        try unitEqual(f.recorder.limit, TimeInterval(PracticeSession.answerLimit))
-        f.session.stop()
-        try await eventually { f.session.phase == .result }
-        try unitExpect(f.recorder.stops == 1 && f.transcriber.calls == 1 && f.session.answer == f.transcriber.text)
-        try unitEqual(f.session.marks[0], .first)
-        f.session.next()
-        // An answer that runs long stops by itself.
-        f.session.record()
-        try await eventually { f.session.phase == .recording }
-        f.time = Double(PracticeSession.answerLimit) + 1
-        try await eventually { f.session.phase == .result }
-        try unitEqual(f.recorder.stops, 2)
-        f.session.next()
-        // Stopping during the permission prompt never starts a recording afterwards.
-        let prompt = PipelineGate()
-        f.permissionGate = prompt
-        f.session.record()
-        try await eventually { prompt.entered }
-        f.session.stop()
-        prompt.open()
-        try await eventually { f.session.phase == .ready }
-        try unitEqual(f.recorder.starts, 2)
-        f.permissionGate = nil
-        // A microphone failure is reported and can be retried.
-        f.recorder.failed = true
-        f.session.record()
-        try await eventually { f.session.phase == .failed }
-        try unitExpect(f.session.error != nil && f.session.canAnswer)
-        f.recorder.failed = false
-        f.session.tryAgain()
-        try unitExpect(f.session.phase == .ready && f.session.error == nil)
-        // Closing mid-recording releases the microphone and ignores whatever comes back.
-        let slow = PipelineGate()
-        f.transcriber.gate = slow
-        f.session.record()
-        try await eventually { f.session.phase == .recording }
-        let cancels = f.recorder.cancels
-        f.session.close()
-        await f.session.shutdown()
-        try unitExpect(f.recorder.cancels > cancels && !f.session.isPresented && f.session.phase == .ready)
-        slow.open()
-        try await Task.sleep(nanoseconds: 20_000_000)
-        try unitExpect(f.session.check == nil && f.session.answer.isEmpty)
-    }
-
-    static func practiceLoadFailureAndRecovery() async throws {
-        let f = PracticeFixture()
-        f.coach.failItems = true
-        try unitExpect(f.session.open(habit))
-        try await eventually { f.session.phase == .failed }
-        try unitExpect(f.session.item == nil && f.session.error != nil && !f.session.canAnswer)
-        f.session.record(); f.session.submitTyped("Anything"); f.session.skip(); f.session.next()
-        try unitExpect(f.session.phase == .failed && f.recorder.starts == 0 && f.coach.checked.isEmpty)
-        f.coach.failItems = false
-        f.session.load()
-        try await eventually { f.session.phase == .ready }
-        try unitExpect(f.session.items == items && f.session.error == nil)
-        // A slow reply for a closed session never reopens it.
-        f.session.close()
-        try unitEqual(f.finished, 0)
-        await f.session.shutdown()
-    }
-
     static let all: [(String, @MainActor () async throws -> Void)] = [
         ("coach: habits, focus, clean runs and retirement", { try habitsFocusAndRetirement() }),
         ("coach: weekly rates, time spoken and per-habit trends", { try progressRatesAndTrends() }),
         ("coach: storage, failed writes, corruption and privacy", storageRecoveryAndPrivacy),
         ("coach: second-try request and verdict validation", { try secondTryContract() }),
-        ("coach: practice exercise and answer contracts", { try practiceContracts() }),
-        ("coach: typed practice, marks and counting sessions", typedPracticeAndMarks),
-        ("coach: spoken answers, limits, permission and release", spokenAnswersAndLimit),
-        ("coach: practice that cannot be prepared, and recovery", practiceLoadFailureAndRecovery),
     ]
 }
 
@@ -536,10 +269,6 @@ final class CoachTests: XCTestCase {
     @MainActor func testProgress() throws { try CoachChecks.progressRatesAndTrends() }
     @MainActor func testStorage() async throws { try await CoachChecks.storageRecoveryAndPrivacy() }
     @MainActor func testSecondTry() throws { try CoachChecks.secondTryContract() }
-    @MainActor func testPracticeContracts() throws { try CoachChecks.practiceContracts() }
-    @MainActor func testTypedPractice() async throws { try await CoachChecks.typedPracticeAndMarks() }
-    @MainActor func testSpokenPractice() async throws { try await CoachChecks.spokenAnswersAndLimit() }
-    @MainActor func testPracticeLoadFailure() async throws { try await CoachChecks.practiceLoadFailureAndRecovery() }
 }
 #endif
 #endif

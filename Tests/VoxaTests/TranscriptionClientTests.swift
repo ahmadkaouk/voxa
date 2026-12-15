@@ -373,9 +373,8 @@ enum TranscriptionClientChecks {
             let schema = String(decoding: try JSONSerialization.data(withJSONObject: format["schema"]!), as: UTF8.self)
             try unitExpect(!schema.contains(#""type":["#))
         }
-        // The other requests share the translation: a second try and a practice check.
-        for body in [try RetryClient.requestBody(first: "a", fixes: [FeedbackChecks.lesson], second: "b"),
-                     try PracticeClient.checkBody("x", item: CoachChecks.items[0], habit: CoachChecks.habit)] {
+        // A second try shares the translation.
+        for body in [try RetryClient.requestBody(first: "a", fixes: [FeedbackChecks.lesson], second: "b")] {
             let claude = try JSONSerialization.jsonObject(with: FeedbackClient.anthropicBody(fromChat: body)) as! [String: Any]
             let text = String(decoding: try JSONSerialization.data(withJSONObject: claude), as: UTF8.self)
             try unitExpect(!text.contains(#""type":["#) && text.contains(#""anyOf""#))

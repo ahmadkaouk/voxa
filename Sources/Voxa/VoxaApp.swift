@@ -125,9 +125,6 @@ struct VoxaMenuView: View {
                 openWindow(id: "coach")
                 NSApplication.shared.activate(ignoringOtherApps: true)
             }
-            Button("Practise Now") { controller.startPractice() }
-                .disabled(!controller.canOpenPractice || controller.feedback.coach.focus == nil)
-                .help("Two minutes of spoken exercises on your focus habit.")
             Button("Speak Freely") { controller.startQuietRecording() }
                 .disabled(!controller.canSpeakFreely)
                 .help("Records without pasting. You get a review when you stop.")
@@ -145,7 +142,7 @@ struct VoxaMenuView: View {
             if controller.feedback.isAnalyzing { Text("Reviewing your English…") }
             if let status = controller.feedback.status { Text(status) }
             Button("Show Latest Feedback") { controller.feedback.showLatest() }
-                .disabled(!controller.feedback.hasReview || session.state.context != nil || controller.practice.isPresented)
+                .disabled(!controller.feedback.hasReview || session.state.context != nil)
             if let error = controller.feedback.coach.error {
                 Text(error)
                 Button("Retry Coach History") { controller.feedback.coach.retry() }
@@ -189,7 +186,6 @@ struct VoxaMenuView: View {
     private var statusMenuTitle: String {
         if controller.isSettingUp { return "Voxa is starting" }
         if !controller.isReady { return "Voxa needs attention" }
-        if controller.practice.isPresented || controller.practice.isBusy { return "Voxa is practising English" }
         switch session.state {
         case .idle, .restoringClipboard: return controller.isAPIKeySet ? "Voxa is ready" : "Set up Voxa"
         case .starting: return "Preparing microphone"
@@ -201,12 +197,10 @@ struct VoxaMenuView: View {
         }
     }
 
-    private enum PrimaryAction { case addAPIKey, setup, start, stop, retry, working, practice }
+    private enum PrimaryAction { case addAPIKey, setup, start, stop, retry, working }
     private var primaryActionKind: PrimaryAction {
         if controller.isSettingUp || controller.isSavingKey { return .working }
         if !controller.isReady { return .setup }
-        if controller.practice.isPresented { return .practice }
-        if controller.practice.isBusy { return .working }
         switch session.state {
         case .starting(_, nil), .recording: return .stop
         case .starting, .finishing, .transcribing, .delivering: return .working
@@ -222,7 +216,6 @@ struct VoxaMenuView: View {
         case .stop: return "Stop Recording"
         case .retry: return "Try Again"
         case .working: return "Working…"
-        case .practice: return "Return to Practice…"
         }
     }
     private var primaryActionSymbol: String {
@@ -232,7 +225,6 @@ struct VoxaMenuView: View {
         case .start: return "mic.fill"
         case .stop: return "stop.fill"
         case .working: return "hourglass"
-        case .practice: return "text.bubble"
         }
     }
     private var primaryActionDisabled: Bool { primaryActionKind == .working }
@@ -243,7 +235,6 @@ struct VoxaMenuView: View {
         case .start, .retry: return "Starts a new dictation"
         case .stop: return "Stops recording and begins transcription"
         case .working: return "Voxa is processing the current operation"
-        case .practice: return "Opens your practice window; close it to resume dictation"
         }
     }
 
@@ -254,7 +245,6 @@ struct VoxaMenuView: View {
         case .stop: session.stop()
         case .start, .retry: controller.startRecording()
         case .working: break
-        case .practice: controller.showPractice()
         }
     }
 

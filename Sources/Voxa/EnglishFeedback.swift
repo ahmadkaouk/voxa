@@ -39,7 +39,7 @@ struct EnglishFeedback: Codable, Equatable, Sendable {
     let original: String
     let suggestion: String
     let explanation: String
-    /// No longer requested; kept so older saved data still decodes. Practice writes its own exercises.
+    /// No longer requested; kept so older saved data still decodes.
     let practicePrompt: String
     /// Other natural ways to say the suggestion; each explanation says how it differs.
     let alternatives: [SpokenAlternative]
@@ -165,7 +165,7 @@ struct NaturalSentence: Codable, Equatable, Sendable {
     }
 }
 
-/// Shared speech normalization for cosmetic-change filtering, practice and comparisons.
+/// Shared speech normalization for cosmetic-change filtering and comparisons.
 enum EnglishText {
     static func spokenWords(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "’", with: "'")

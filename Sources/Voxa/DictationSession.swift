@@ -158,7 +158,7 @@ final class DictationSession: ObservableObject {
     }
 
     /// Enter starting before permission/credential work, so stop requests cannot be lost.
-    /// `output` overrides where this one recording goes; practice recordings pass `.none`, which
+    /// `output` overrides where this one recording goes; Speak Freely passes `.none`, which
     /// also skips nearby-text capture.
     @discardableResult
     func start(origin: RecordingOrigin = .manual, output: OutputModeOption? = nil,

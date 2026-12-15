@@ -3,7 +3,7 @@ import CoreText
 import SwiftUI
 
 /// The coach's look: an off-white ground, one ink card per screen, and a lime highlighter on
-/// the words that got better. Shared by the review, the Coach window and practice.
+/// the words that got better. Shared by the review and the Coach window.
 enum Look {
     private static func rgb(_ hex: UInt32) -> NSColor {
         NSColor(srgbRed: CGFloat((hex >> 16) & 0xFF) / 255, green: CGFloat((hex >> 8) & 0xFF) / 255,
@@ -41,7 +41,7 @@ enum Look {
     static let heroRing = Color(nsColor: rgb(0x6E6E68))
     static let heroWrong = Color(nsColor: rgb(0xFF8B7E))
 
-    /// Practice is a dark stage in both appearances.
+    /// The dictation window is a dark stage in both appearances.
     static let stage = Color(nsColor: rgb(0x0F0F0E))
     static let stageTrack = Color(nsColor: rgb(0x2A2A27))
     static let stageCard = Color(nsColor: rgb(0x1C1C1A))

@@ -111,7 +111,7 @@ final class DynamicIslandController {
         scheduleUpdate()
     }
 
-    /// Practice, setup failure and shutdown must suppress every presentation.
+    /// Setup failure and shutdown must suppress every presentation.
     func hideAll() {
         suspended = true
         dragStartFrame = nil
@@ -120,7 +120,7 @@ final class DynamicIslandController {
         disappear()
     }
 
-    /// Practice cleanup can finish without a new feedback visibility publication.
+    /// Setup can finish without a new feedback visibility publication.
     /// Resume the existing review before considering already-consumed completion.
     func resume() {
         guard !closed, suspended else { return }

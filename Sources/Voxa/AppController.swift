@@ -7,7 +7,6 @@ import SwiftUI
 @MainActor
 final class AppController: ObservableObject {
     let session: DictationSession
-    let practice: PracticeSession
     let feedback = FeedbackController(coachStore: CoachStore())
     @Published private(set) var preferences = Preferences()
     @Published private(set) var isSettingUp = false
@@ -30,7 +29,6 @@ final class AppController: ObservableObject {
     private let anthropicKeychain: Keychain
     private let hotkeys = GlobalHotkeyBridge()
     private lazy var overlay = DynamicIslandController(feedback: feedback)
-    private let practiceWindow = PracticeWindowController()
     private let sounds = DictationSoundController()
     private var subscriptions = Set<AnyCancellable>()
     private var observers: [(NotificationCenter, NSObjectProtocol)] = []
@@ -41,53 +39,20 @@ final class AppController: ObservableObject {
     private var overlayCancelled = false
     private var closing = false
     private var capturingHotkey = false
-    /// Practice recordings: never pasted, and without the "output disabled" notice.
+    /// Speak Freely recordings: never pasted, and without the "output disabled" notice.
     private var quietRecordings = Set<UUID>()
     private var recordingStarted: (id: UUID, at: TimeInterval)?
     private var lastFinishedRecording: UUID?
 
     init() {
-        let recorder = AudioRecorder()
-        session = DictationSession(recorder: recorder,
+        session = DictationSession(recorder: AudioRecorder(),
                                    transcriber: TranscriptionClient.configured(),
                                    liveTranscriber: MistralLiveTranscriber.configured(),
                                    timingLog: DictationTimingLog.configured())
-        practice = PracticeSession(recorder: recorder)
         store = PreferencesStore()
         keychain = Keychain(provider: .openAI)
         mistralKeychain = Keychain(provider: .mistral)
         anthropicKeychain = Keychain(provider: .anthropic)
-        practice.prepare = { [weak self] microphone in
-            guard let self, !self.closing, self.session.state.context == nil else { throw CancellationError() }
-            let model = self.model
-            let keys: DictationKeys
-            if microphone { keys = try await self.recordingPreparation()() }
-            else {
-                let check = try await self.storedKey(self.feedbackService.keyProvider,
-                                                     source: self.preferences.apiKeySource, required: true)
-                keys = DictationKeys(transcription: check ?? "", feedback: check)
-            }
-            // Answers are checked by the feedback service, whichever service transcribes them.
-            guard let checkKey = keys.feedback else { throw FeedbackError.authentication }
-            return PracticeCredentials(apiKey: checkKey, model: model, transcriptionKey: keys.transcription)
-        }
-        practice.onFinished = { [weak self] in self?.feedback.coach.recordPractice() }
-        practice.$isPresented.removeDuplicates().sink { [weak self] visible in
-            guard let self else { return }
-            self.feedback.setPracticeActive(visible)
-            if visible {
-                self.completionPresentation?.cancel(); self.overlay.hideAll()
-                self.practiceWindow.show(self.practice, coach: self.feedback.coach)
-            } else { self.practiceWindow.hide() }
-            self.objectWillChange.send()
-        }.store(in: &subscriptions)
-        practice.$phase.removeDuplicates().sink { [weak self] _ in
-            Task { @MainActor [weak self] in
-                guard let self else { return }
-                self.objectWillChange.send()
-                self.present(self.session.state, level: self.session.level)
-            }
-        }.store(in: &subscriptions)
         session.onFeedbackTranscript = { [weak self] id, text, key, context in
             guard let self else { return }
             if self.feedback.isRetry(id) { self.feedback.checkRetry(id: id, transcript: text, apiKey: key) }
@@ -173,22 +138,14 @@ final class AppController: ObservableObject {
             observe(workspace, name) { controller in
                 controller.hotkeys.resetForSystemInterruption()
                 controller.session.cancel()
-                controller.practice.close()
             }
         }
         retrySetup()
     }
 
-    var isBusy: Bool { session.state.isBusy || practice.isBusy || isSettingUp || isSavingKey }
-    var canEditDictationSettings: Bool { isReady && !practice.isBusy && !isSettingUp && !isSavingKey && !closing }
-    private var canStart: Bool { isReady && !isSettingUp && !isSavingKey && !closing && !capturingHotkey && !practice.isPresented && !practice.isBusy }
-    var canOpenPractice: Bool { canStart && session.state.context == nil }
-    func showPractice() { if practice.isPresented { practiceWindow.show(practice, coach: feedback.coach) } }
-    /// Two minutes of spoken exercises on one habit; with none given, on the current focus.
-    func startPractice(_ habit: Habit? = nil) {
-        guard canOpenPractice, let habit = habit ?? feedback.coach.focus else { return }
-        practice.open(habit)
-    }
+    var isBusy: Bool { session.state.isBusy || isSettingUp || isSavingKey }
+    var canEditDictationSettings: Bool { isReady && !isSettingUp && !isSavingKey && !closing }
+    private var canStart: Bool { isReady && !isSettingUp && !isSavingKey && !closing && !capturingHotkey }
     var toggleHotkey: HotkeyOption { HotkeyOption.fromRawOrDefault(preferences.toggleHotkey) }
     var finishAndSubmitHotkey: HotkeyOption { HotkeyOption.fromRawOrDefault(preferences.finishAndSubmitHotkey, fallback: .defaultFinishAndSubmit) }
     var saveFeedbackHotkey: HotkeyOption { HotkeyOption.fromRawOrDefault(preferences.saveFeedbackHotkey, fallback: .defaultSaveFeedback) }
@@ -314,7 +271,7 @@ final class AppController: ObservableObject {
 
     var canSpeakFreely: Bool { canStart && preferences.englishFeedbackEnabled && !session.state.isBusy }
 
-    /// A recording for practice: reviewed like any dictation, but never pasted or copied.
+    /// Talking without a destination: reviewed like any dictation, but never pasted or copied.
     @discardableResult
     func startQuietRecording() -> Bool {
         guard canStart, preferences.englishFeedbackEnabled, !session.state.isBusy,
@@ -493,7 +450,7 @@ final class AppController: ObservableObject {
     }
 
     private func present(_ state: DictationState, level: Double) {
-        guard isReady, !closing, !practice.isPresented, !practice.isBusy else { overlay.hideAll(); return }
+        guard isReady, !closing else { overlay.hideAll(); return }
         overlay.resume()
         guard !overlayCancelled, !state.isDiscarding else { overlay.hide(); return }
         // Repeated idle updates must not restart the output-disabled notice.
@@ -554,8 +511,6 @@ final class AppController: ObservableObject {
         observers.removeAll()
         completionPresentation?.cancel(); setupTask?.cancel(); keyTask?.cancel()
         overlay.shutdown()
-        practiceWindow.hide()
-        await practice.shutdown()
         await feedback.shutdown()
         await session.shutdown()
         await setupTask?.value

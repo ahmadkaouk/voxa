@@ -13,7 +13,7 @@ struct GeneralSettingsView: View {
     var body: some View {
         SettingsPage(title: "General", subtitle: "Manage the Mac permissions Voxa uses.") {
             SettingsCard(title: "Permissions", footer: footer) {
-                permissionRow("Microphone", detail: "Record dictation and spoken practice.",
+                permissionRow("Microphone", detail: "Record your dictation.",
                     allowed: permissions.microphone == .authorized, actionTitle: microphoneActionTitle,
                     divider: false, action: openMicrophone)
                     .disabled(requestingMicrophone || (permissions.microphone == .notDetermined && !canRequestMicrophone))

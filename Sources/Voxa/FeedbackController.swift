@@ -51,7 +51,6 @@ final class FeedbackController: ObservableObject {
     private var currentRequest: UUID?
     private var delivered: UUID?
     private var busy = false
-    private var practiceActive = false
     private var closed = false
     private var coachSubscription: AnyCancellable?
     private var coachEntry: (id: UUID, date: Date, words: Int, findings: [CoachFinding], used: [String])?
@@ -251,18 +250,18 @@ final class FeedbackController: ObservableObject {
     // MARK: Presentation
 
     private func presentIfReady() {
-        guard enabled, !closed, !busy, !practiceActive, !panelVisible, !isCheckingRetry, hasReview, let currentRequest,
+        guard enabled, !closed, !busy, !panelVisible, !isCheckingRetry, hasReview, let currentRequest,
               delivered == currentRequest, latestRecording == currentRequest else { return }
         showPanel()
     }
 
     func showLatest() {
-        guard enabled, !closed, !busy, !practiceActive, !isCheckingRetry, hasReview, let currentRequest,
+        guard enabled, !closed, !busy, !isCheckingRetry, hasReview, let currentRequest,
               delivered == currentRequest else { return }
         showPanel()
     }
 
-    // Reviews stay visible until an explicit action or a dictation/practice lifecycle change.
+    // Reviews stay visible until an explicit action or a dictation lifecycle change.
     private func showPanel() { panelVisible = true }
     private func hidePanel() { panelVisible = false }
 
@@ -277,12 +276,6 @@ final class FeedbackController: ObservableObject {
         generation = UUID(); request?.cancel(); request = nil
         isAnalyzing = false; coachEntry = nil; currentRequest = nil; delivered = nil
         dismiss()
-    }
-
-    func setPracticeActive(_ active: Bool) {
-        practiceActive = active
-        if active { hidePanel() }
-        else { presentIfReady() }
     }
 
     /// Closes the review. Nothing is saved by hand: the coach already has what it needs.

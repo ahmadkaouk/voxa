@@ -100,13 +100,6 @@ enum FeedbackChecks {
         let id = UUID()
         start(controller, id: id); finish(controller, id: id)
         try await eventually { controller.panelVisible }
-        // Practice hides the review and gives it back.
-        controller.setPracticeActive(true)
-        try unitExpect(!controller.panelVisible)
-        controller.showLatest()
-        try unitExpect(!controller.panelVisible)
-        controller.setPracticeActive(false)
-        try unitExpect(controller.panelVisible)
         // A new recording hides it. It does not return by itself, but can be reopened.
         controller.updateDictation(.starting(context(UUID()), requested: nil))
         try unitExpect(!controller.panelVisible)
