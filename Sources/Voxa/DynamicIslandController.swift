@@ -78,7 +78,8 @@ final class DynamicIslandController {
     func updateLive(_ words: LiveWords) { model.updateLive(words) }
 
     func show(_ phase: ActivityOverlayPhase, content: ActivityOverlayContent, level: Double,
-              onStart: @escaping () -> Void, onCancel: @escaping () -> Void, onStop: @escaping () -> Void) {
+              onStart: @escaping () -> Void, onCancel: @escaping () -> Void, onStop: @escaping () -> Void,
+              onSend: @escaping () -> Void = {}) {
         guard !closed else { return }
         guard phase != .idle else { hide(); return }
         suspended = false
@@ -88,7 +89,7 @@ final class DynamicIslandController {
         } else if model.phase == .listening && phase != .listening { model.finishedAt = Date() }
         model.awaitingFeedback = false
         model.content = content
-        model.onStart = onStart; model.onCancel = onCancel; model.onStop = onStop
+        model.onStart = onStart; model.onCancel = onCancel; model.onStop = onStop; model.onSend = onSend
         model.phase = phase
         model.level = level.isFinite ? max(0, min(1, level)) : 0
         scheduleUpdate()

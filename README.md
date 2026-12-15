@@ -21,7 +21,7 @@ coaching helps you learn from what you say while you work.
 - **Stay in your flow.** The window sits above the Dock and becomes your English
   feedback. Drag it anywhere, or shrink it to a small pill. Voxa remembers both.
 
-<img src="assets/screenshots/dictation.png" alt="Voxa dictation window with three lines of text being written as it is spoken, the elapsed time, and Stop and Cancel buttons with their shortcuts" width="488">
+<img src="assets/screenshots/dictation.png" alt="Voxa dictation window with three lines of text being written as it is spoken, the elapsed time, and Stop, Send and Cancel buttons with their shortcuts" width="488">
 
 Audio cues mark recording events.
 Choose **Model**, **Output**, and **Max Recording** directly in the menu bar.

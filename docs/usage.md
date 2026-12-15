@@ -71,7 +71,7 @@ uses the service chosen in **Settings → API Keys**.
 
 **Voxtral Mini Realtime 3** is live: it receives your voice while you speak, writes the
 words in the dictation window, and is nearly finished when you stop. If its connection
-fails, the window says **No live words**. Keep talking: when you stop, Voxa sends the
+fails, the window says **Not live**. Keep talking: when you stop, Voxa sends the
 recording to Voxtral Small Transcribe 3 instead. The other models transcribe after you stop. Mistral prices the
 two models differently; check its pricing page before switching.
 
@@ -92,8 +92,9 @@ dark in both appearances.
   for a moment, and lime bars at the end follow your voice. The window grows from two to
   four lines, then older lines scroll away. Until the first word, and with models that
   transcribe after you stop, it shows your voice as a waveform.
-- **The bar below** shows the elapsed time, **Stop** and **Cancel** with your own shortcuts.
-  Stop inserts the text; Cancel discards the recording.
+- **The bar below** shows the elapsed time, **Stop**, **Send** and **Cancel** with your own
+  shortcuts. Stop inserts the text; Send inserts it and presses Return; Cancel discards the
+  recording. Send appears only with Autopaste.
 - **The button at the top right** shrinks the window to a small pill with the time. Point
   at the pill for cancel and stop, or click it to bring the full window back. Voxa
   remembers the size you chose.
@@ -116,7 +117,7 @@ cursor bars still. Increased Contrast strengthens the outline and secondary text
 Model, output, and recording-limit menus remain available during dictation.
 Changes made while recording or processing are saved for the next recording.
 
-**Finish & Send** finishes recording, pastes, and sends Return to the same app. This submits
+**Finish & Send** (**Send** in the dictation window) finishes recording, pastes, and sends Return to the same app. This submits
 in chat apps and inserts a newline in editors. It requires Accessibility access
 and is skipped if you switch apps. Plain Enter keeps its normal behavior in the app
 you’re using. Other finish controls paste without pressing Return. Finish & Send

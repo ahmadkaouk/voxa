@@ -652,7 +652,9 @@ enum DictationSessionChecks {
         f.output.gate = cleanup
         try await f.record()
         try unitExpect(!f.session.stopAndSubmit(to: getpid()))
+        try unitExpect(!f.session.isSubmitting)
         try unitExpect(f.session.stopAndSubmit(to: 123))
+        try unitExpect(f.session.isSubmitting) // The window says "Sending" from here on.
         try unitExpect(!f.session.stopAndSubmit(to: 456))
         try await eventually { cleanup.entered }
         try unitEqual(f.output.submitTargets, [123])
@@ -663,6 +665,7 @@ enum DictationSessionChecks {
         try await f.wait("idle")
         f.output.gate = nil
         try await f.record()
+        try unitExpect(!f.session.isSubmitting)
         f.session.stop()
         try await f.wait("idle")
         try unitEqual(f.output.submitTargets, [123, nil]) // Submission is per recording.

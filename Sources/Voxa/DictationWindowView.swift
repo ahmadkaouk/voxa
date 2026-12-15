@@ -56,6 +56,7 @@ struct DictationWindowView: View {
                 .accessibilityActions {
                     if recording {
                         Button("Finish dictation", action: activity.onStop)
+                        if activity.content.sendShortcut != nil { Button("Finish and send", action: activity.onSend) }
                         Button("Cancel dictation", action: activity.onCancel)
                     }
                 }
@@ -124,21 +125,30 @@ struct DictationWindowView: View {
         }
     }
 
+    /// Long custom shortcuts leave the bar rather than push the buttons out of the window.
     private var footer: some View {
+        ViewThatFits(in: .horizontal) { footer(keys: true); footer(keys: false) }
+    }
+
+    private func footer(keys: Bool) -> some View {
         StageFooter(onMove: onMove) {
             StatusDot(color: recording ? Look.recording : Look.lime, pulses: !recording)
             if recording {
                 ElapsedTime(since: activity.startedAt)
                 if activity.live.phase == .lost {
-                    Text("· No live words")
+                    Text("· Not live")
                         .help("Still recording. Voxa will transcribe it when you stop.")
                 }
-            } else { Text("Finishing") }
+            } else { Text(activity.content.sending ? "Sending" : "Finishing") }
         } commands: {
             if recording {
-                StageCommand(title: "Stop", key: activity.content.stopShortcut, action: activity.onStop)
+                StageCommand(title: "Stop", key: keys ? activity.content.stopShortcut : "", action: activity.onStop)
                     .accessibilityLabel("Finish dictation").help("Finish dictation and insert text")
-                StageCommand(title: "Cancel", key: activity.content.cancelShortcut, color: Look.heroSecondary, action: activity.onCancel)
+                if let key = activity.content.sendShortcut {
+                    StageCommand(title: "Send", key: keys ? key : "", action: activity.onSend)
+                        .accessibilityLabel("Finish and send").help("Finish, insert the text and press Return")
+                }
+                StageCommand(title: "Cancel", key: keys ? activity.content.cancelShortcut : "", color: Look.heroSecondary, action: activity.onCancel)
                     .accessibilityLabel("Cancel dictation").help("Discard this recording")
             }
         }

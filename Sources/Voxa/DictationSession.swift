@@ -213,6 +213,9 @@ final class DictationSession: ObservableObject {
         }
     }
 
+    /// This recording ends with Return, once its text is pasted.
+    var isSubmitting: Bool { submitTarget != nil }
+
     /// Finish & Send is available only while recording with automatic paste enabled.
     @discardableResult
     func stopAndSubmit(to targetPID: pid_t) -> Bool {

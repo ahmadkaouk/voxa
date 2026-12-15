@@ -16,6 +16,10 @@ struct ActivityOverlayContent: Equatable {
     let subtitle: String?
     var cancelShortcut = "Esc"
     var stopShortcut = ""
+    /// Finish, paste and press Return. nil when this dictation isn't pasted, so there is nothing to send.
+    var sendShortcut: String?
+    /// The speaker chose to send, and the text is on its way.
+    var sending = false
 }
 
 /// The hosting view stays mounted as meter events arrive, preserving hover and motion.
@@ -50,6 +54,7 @@ final class ActivityOverlayModel: ObservableObject {
     var onStart: () -> Void = {}
     var onCancel: () -> Void = {}
     var onStop: () -> Void = {}
+    var onSend: () -> Void = {}
     var onMove: (_ start: CGPoint, _ current: CGPoint, _ ended: Bool) -> Void = { _, _, _ in }
     var onToggleSize: () -> Void = {}
 

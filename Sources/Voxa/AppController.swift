@@ -80,11 +80,7 @@ final class AppController: ObservableObject {
             self.overlay.hide()
             return true
         }
-        hotkeys.onFinishAndSubmit = { [weak self] in
-            guard let self, self.canStart,
-                  let target = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return false }
-            return self.session.stopAndSubmit(to: target)
-        }
+        hotkeys.onFinishAndSubmit = { [weak self] in self?.finishAndSubmit() ?? false }
         hotkeys.onToggleActivated = { [weak self] in
             guard let self, self.canStart else { return }
             self.session.toggle(prepare: self.recordingPreparation())
@@ -418,13 +414,22 @@ final class AppController: ObservableObject {
         observers.append((center, token))
     }
 
-    private func show(_ phase: ActivityOverlayPhase, title: String, level: Double = 0) {
+    /// Finish, paste into the app in front, and press Return there.
+    @discardableResult
+    private func finishAndSubmit() -> Bool {
+        guard canStart, let target = NSWorkspace.shared.frontmostApplication?.processIdentifier else { return false }
+        return session.stopAndSubmit(to: target)
+    }
+
+    private func show(_ phase: ActivityOverlayPhase, title: String, pastes: Bool = false, level: Double = 0) {
         guard !closing, isReady else { return }
         overlay.show(phase, content: ActivityOverlayContent(title: title, subtitle: phase == .idle ? toggleHotkey.label : nil,
-                     cancelShortcut: cancelHotkey.symbolLabel, stopShortcut: toggleHotkey.symbolLabel),
+                     cancelShortcut: cancelHotkey.symbolLabel, stopShortcut: toggleHotkey.symbolLabel,
+                     sendShortcut: pastes ? finishAndSubmitHotkey.symbolLabel : nil, sending: session.isSubmitting),
                      level: level, onStart: { [weak self] in self?.startRecording() },
                      onCancel: { [weak self] in self?.session.cancel() },
-                     onStop: { [weak self] in self?.session.stop() })
+                     onStop: { [weak self] in self?.session.stop() },
+                     onSend: { [weak self] in self?.finishAndSubmit() })
     }
 
     private func present(_ state: DictationState, level: Double) {
@@ -437,11 +442,13 @@ final class AppController: ObservableObject {
         }
         completionPresentation?.cancel()
         showingOutputCompletion = false
+        // Each recording keeps the output it started with, whatever Settings say now.
+        let pastes = state.context?.settings.outputMode == .clipboardAutopaste
         switch state {
         case .starting(_, let requested):
-            if requested == nil { show(.listening, title: "Preparing microphone…") }
+            if requested == nil { show(.listening, title: "Preparing microphone…", pastes: pastes) }
             else { show(.transcribing, title: "Finishing recording…") }
-        case .recording: show(.listening, title: "Listening", level: level)
+        case .recording: show(.listening, title: "Listening", pastes: pastes, level: level)
         case .finishing: show(.transcribing, title: "Finishing recording…")
         case .transcribing, .delivering: show(.transcribing, title: "Transcribing")
         case .restoringClipboard:

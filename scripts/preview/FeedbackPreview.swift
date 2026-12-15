@@ -184,7 +184,9 @@ private enum FeedbackPreview {
             let model = ActivityOverlayModel()
             model.beginRecording()
             model.startedAt = now.addingTimeInterval(-42)
-            model.content = .init(title: "Listening", subtitle: nil, cancelShortcut: "esc", stopShortcut: "⌥ F")
+            model.content = .init(title: "Listening", subtitle: nil, cancelShortcut: HotkeyOption.defaultCancel.symbolLabel,
+                                  stopShortcut: HotkeyOption.optionF.symbolLabel,
+                                  sendShortcut: HotkeyOption.defaultFinishAndSubmit.symbolLabel)
             for index in 0..<60 {
                 let wave = abs(sin(Double(index) * 0.55)) * abs(sin(Double(index) * 0.13 + 0.4))
                 model.recordLevel(speaking ? 0.08 + 0.8 * wave : 0)
@@ -205,7 +207,14 @@ private enum FeedbackPreview {
         try await shot("words-long", model(said))
         try await shot("no-spaces", model("これは日本語の文章で、単語の間に空白がないので、行の終わりで折り返す必要があります。"))
         try await shot("connection-lost", model(words(16), lost: true))
+        let copies = model(words(16)); copies.content.sendShortcut = nil
+        try await shot("without-send", copies)
+        let long = model(words(16), lost: true)
+        long.content = .init(title: "Listening", subtitle: nil, cancelShortcut: "⌃⌥⌘Esc", stopShortcut: "⌃⌥⇧Space", sendShortcut: "⌃⌥⇧Return")
+        try await shot("long-shortcuts", long)
         try await shot("finishing", model(said), .processing)
+        let sending = model(said); sending.content.sending = true
+        try await shot("sending", sending, .processing)
         try await shot("finishing-no-words", model(), .processing)
         let small = model(words(12)); small.minimized = true
         try await shot("small", small)
