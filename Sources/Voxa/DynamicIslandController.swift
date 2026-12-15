@@ -28,6 +28,11 @@ final class DynamicIslandController {
     private var position: SavedPosition?
     private var dragStartFrame: CGRect?
     private var dragStartMouse: CGPoint?
+    private static let smallKey = "VoxaDictationSmall.v1"
+    /// The dictation layout the window is at, or on its way to while `settling`.
+    private var layout: DictationLayout?
+    private var settling: Task<Void, Never>?
+    private var leaving: Task<Void, Never>?
 
     init(feedback: FeedbackController, defaults: UserDefaults = .standard,
          mouseLocation: @escaping @MainActor () -> CGPoint = { NSEvent.mouseLocation }) {
@@ -40,6 +45,12 @@ final class DynamicIslandController {
             position = saved
             displayID = NSNumber(value: saved.displayID)
         }
+        model.minimized = defaults.bool(forKey: Self.smallKey)
+        model.onToggleSize = { [weak self] in
+            guard let self else { return }
+            self.model.minimized.toggle()
+            self.defaults.set(self.model.minimized, forKey: Self.smallKey)
+        }
         // Published properties emit before storage changes. Coalescing to the next
         // main-loop turn also combines delivery, completion and review updates.
         feedback.objectWillChange.sink { [weak self] in self?.scheduleUpdate() }.store(in: &subscriptions)
@@ -50,6 +61,9 @@ final class DynamicIslandController {
         }.store(in: &subscriptions)
         model.$phase.removeDuplicates().sink { [weak self] _ in self?.scheduleUpdate() }.store(in: &subscriptions)
         model.$awaitingFeedback.removeDuplicates().sink { [weak self] _ in self?.scheduleUpdate() }.store(in: &subscriptions)
+        model.$minimized.removeDuplicates().sink { [weak self] _ in self?.scheduleUpdate() }.store(in: &subscriptions)
+        model.$hovering.removeDuplicates().sink { [weak self] _ in self?.scheduleUpdate() }.store(in: &subscriptions)
+        model.$lines.map(\.count).removeDuplicates().sink { [weak self] _ in self?.scheduleUpdate() }.store(in: &subscriptions)
         screenObserver = NotificationCenter.default.addObserver(
             forName: NSApplication.didChangeScreenParametersNotification, object: nil, queue: .main
         ) { [weak self] _ in
@@ -57,10 +71,10 @@ final class DynamicIslandController {
         }
     }
 
-    func updateLevel(_ level: Double) {
-        let level = level.isFinite ? max(0, min(1, level)) : 0
-        if model.level != level { model.level = level }
-    }
+    /// Called for every meter reading, including unchanged ones, so the waveform keeps its pace.
+    func updateLevel(_ level: Double) { model.recordLevel(level) }
+
+    func updateLive(_ words: LiveWords) { model.updateLive(words) }
 
     func show(_ phase: ActivityOverlayPhase, content: ActivityOverlayContent, level: Double,
               onStart: @escaping () -> Void, onCancel: @escaping () -> Void, onStop: @escaping () -> Void) {
@@ -69,12 +83,13 @@ final class DynamicIslandController {
         suspended = false
         if phase == .listening && model.phase != .listening {
             model.startedAt = Date(); model.finishedAt = nil
+            model.beginRecording()
         } else if model.phase == .listening && phase != .listening { model.finishedAt = Date() }
         model.awaitingFeedback = false
         model.content = content
         model.onStart = onStart; model.onCancel = onCancel; model.onStop = onStop
         model.phase = phase
-        updateLevel(level)
+        model.level = level.isFinite ? max(0, min(1, level)) : 0
         scheduleUpdate()
     }
 
@@ -102,7 +117,7 @@ final class DynamicIslandController {
         dragStartFrame = nil
         dragStartMouse = nil
         model.phase = .idle; model.awaitingFeedback = false
-        panel?.orderOut(nil)
+        disappear()
     }
 
     /// Practice cleanup can finish without a new feedback visibility publication.
@@ -141,7 +156,7 @@ final class DynamicIslandController {
     private func updatePresentation() {
         let state = presentation
         guard state != .hidden else {
-            panel?.orderOut(nil)
+            leave()
             return
         }
         if state == .feedback && model.phase == .outputting {
@@ -150,19 +165,73 @@ final class DynamicIslandController {
             model.phase = .idle
             model.awaitingFeedback = false
         }
+        // The view draws what the window is sized for, and keeps its last state while fading out.
+        if model.presented != state { model.presented = state }
         let panel = ensurePanel()
-        // The system shadow outlines everything drawn in the window, which would put a
-        // dark rim around the orb's voice glow. Only the review uses it; the orb draws its own.
+        // Only the review uses the system shadow. It would lag behind the dictation window's
+        // changing outline, so that window draws its own.
         let shadowed = state == .feedback
         if panel.hasShadow != shadowed {
             panel.hasShadow = shadowed
             panel.invalidateShadow()
         }
         // A mounted host does not resize its window when observed content changes.
-        // Measure the new presentation before showing it, including after the
-        // completion bar has been hidden while feedback is still being analyzed.
-        if let hosting { resize(to: hosting.fittingSize) }
-        panel.orderFrontRegardless() // Never activates Voxa or changes the paste target.
+        // Size it for the new presentation before showing it, including after the
+        // dictation window has been hidden while feedback is still being analyzed.
+        if let next = model.layout(for: state) { fit(next) }
+        else if let hosting {
+            settling?.cancel(); settling = nil; layout = nil
+            resize(to: hosting.fittingSize)
+        }
+        appear(panel)
+    }
+
+    /// The shape animates inside its window, so the window grows before it and shrinks after it.
+    private func fit(_ next: DictationLayout) {
+        if next == layout, settling != nil { return }
+        let previous = layout
+        layout = next
+        settling?.cancel(); settling = nil
+        let size = next.windowSize
+        guard previous != nil, let panel, panel.isVisible, !Self.reducesMotion,
+              size.width < panel.frame.width || size.height < panel.frame.height else {
+            resize(to: size)
+            return
+        }
+        resize(to: CGSize(width: max(size.width, panel.frame.width), height: max(size.height, panel.frame.height)))
+        settling = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 450_000_000) } catch { return }
+            self?.settling = nil
+            self?.resize(to: size)
+        }
+    }
+
+    private static var reducesMotion: Bool { NSWorkspace.shared.accessibilityDisplayShouldReduceMotion }
+
+    private func appear(_ panel: NSPanel) {
+        leaving?.cancel(); leaving = nil
+        if model.leaving { model.leaving = false }
+        if !panel.isVisible { panel.orderFrontRegardless() } // Never activates Voxa or changes the paste target.
+    }
+
+    /// The dictation window fades its own contents. Animating the native window's opacity instead
+    /// can leave it stuck invisible when macOS skips the animation. A review closes at once.
+    private func leave() {
+        guard let panel, panel.isVisible, model.presented != .feedback else { disappear(); return }
+        guard leaving == nil else { return }
+        model.leaving = true
+        leaving = Task { [weak self] in
+            do { try await Task.sleep(nanoseconds: 180_000_000) } catch { return }
+            self?.disappear()
+        }
+    }
+
+    private func disappear() {
+        panel?.orderOut(nil)
+        leaving?.cancel(); leaving = nil
+        if model.leaving { model.leaving = false }
+        settling?.cancel(); settling = nil; layout = nil
+        if model.presented != nil { model.presented = nil }
     }
 
     private func ensurePanel() -> NSPanel {
@@ -170,7 +239,7 @@ final class DynamicIslandController {
         if let panel { return panel }
         let visible = availableFrame ?? CGRect(x: 0, y: 0, width: 1000, height: 800)
         availableFrame = visible
-        let panel = NSPanel(contentRect: fittedFrame(size: VoxaIslandView.orbWindowSize, visible: visible),
+        let panel = NSPanel(contentRect: fittedFrame(size: DictationLayout.window(lines: 2).windowSize, visible: visible),
             styleMask: [.borderless, .nonactivatingPanel], backing: .buffered, defer: true)
         panel.isFloatingPanel = true
         panel.level = .statusBar
@@ -182,7 +251,10 @@ final class DynamicIslandController {
         let root = VoxaIslandView(activity: model, feedback: feedback,
             maximumHeight: max(240, min(800, (availableFrame ?? visible).height - 64)),
             allowsDragging: true,
-            onSizeChange: { [weak self] size in self?.resize(to: size) },
+            onSizeChange: { [weak self] size in
+                guard let self, self.model.presented == .feedback else { return }
+                self.resize(to: size)
+            },
             onContentChange: { [weak self] in self?.scheduleUpdate() },
             onMove: { [weak self] start, current, ended in self?.move(start: start, current: current, ended: ended) })
         let hosting = DynamicIslandHostingView(rootView: root)
@@ -226,7 +298,7 @@ final class DynamicIslandController {
     }
 
     private func resize(to size: CGSize) {
-        guard dragStartFrame == nil, let panel, let frame = availableFrame, presentation != .hidden,
+        guard dragStartFrame == nil, let panel, let frame = availableFrame, model.presented != nil,
               size.width.isFinite, size.height.isFinite, size.width > 1, size.height > 1 else { return }
         let fitted = fittedFrame(size: size, visible: frame)
         if panel.frame != fitted { panel.setFrame(fitted, display: true) }
@@ -236,11 +308,14 @@ final class DynamicIslandController {
         let screen = screenFrame ?? visible
         if let position {
             return IslandPresentation.bottomAnchoredFrame(size: size, visibleFrame: visible,
-                centerX: screen.minX + position.centerX, bottomY: screen.minY + position.bottomY)
+                centerX: screen.minX + position.centerX, bottomY: screen.minY + position.bottomY, margin: margin)
         }
-        return IslandPresentation.defaultFrame(for: presentation, size: size,
-            screenFrame: screen, visibleFrame: visible)
+        return IslandPresentation.defaultFrame(for: model.presented ?? .recording, size: size,
+            screenFrame: screen, visibleFrame: visible, margin: margin)
     }
+
+    /// Clear space around the shape in the current window. Positions are those of the shape.
+    private var margin: CGFloat { model.presented == .feedback ? 0 : DictationLayout.margin }
 
     private func move(start: CGPoint, current: CGPoint, ended: Bool) {
         guard let panel, panel.isVisible else { dragStartFrame = nil; dragStartMouse = nil; return }
@@ -271,10 +346,10 @@ final class DynamicIslandController {
         screenFrame = screen.frame
         updateAvailableFrame(screen.visibleFrame)
         let fitted = IslandPresentation.bottomAnchoredFrame(size: panel.frame.size,
-            visibleFrame: screen.visibleFrame, centerX: panel.frame.midX, bottomY: panel.frame.minY)
+            visibleFrame: screen.visibleFrame, centerX: panel.frame.midX, bottomY: panel.frame.minY + margin, margin: margin)
         panel.setFrame(fitted, display: true)
         position = SavedPosition(displayID: id.uint32Value,
-            centerX: fitted.midX - screen.frame.minX, bottomY: fitted.minY - screen.frame.minY)
+            centerX: fitted.midX - screen.frame.minX, bottomY: fitted.minY + margin - screen.frame.minY)
         if let data = try? JSONEncoder().encode(position) { defaults.set(data, forKey: Self.positionKey) }
     }
 

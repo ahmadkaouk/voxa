@@ -168,6 +168,7 @@ private enum FeedbackPreview {
 
     @MainActor static func run() async throws {
         let now = Date()
+        try await dictation(now: now)
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "-dark" : ""
             let review = try await review(now: now)
@@ -213,6 +214,47 @@ private enum FeedbackPreview {
             try await render(CoachWindowView(coach: empty, now: now, initialTab: tab, initialTopic: 0).frame(width: 860, height: 620),
                              name: "coach-\(tab.rawValue)-empty", scheme: .light)
         }
+    }
+
+    /// Every state of the dictation window, on a light desktop.
+    @MainActor static func dictation(now: Date) async throws {
+        let said = "So for this problem, I would use a hash map to store the numbers I have already seen. Then for each number, "
+            + "I check if its complement is in the map. If it is, I return both indexes, so we only go through the list once."
+        func model(_ words: String? = nil, speaking: Bool = true, lost: Bool = false) -> ActivityOverlayModel {
+            let model = ActivityOverlayModel()
+            model.beginRecording()
+            model.startedAt = now.addingTimeInterval(-42)
+            model.content = .init(title: "Listening", subtitle: nil, cancelShortcut: "esc", stopShortcut: "⌥ F")
+            for index in 0..<60 {
+                let wave = abs(sin(Double(index) * 0.55)) * abs(sin(Double(index) * 0.13 + 0.4))
+                model.recordLevel(speaking ? 0.08 + 0.8 * wave : 0)
+            }
+            if speaking { model.level = 0.6 }
+            if let words { model.updateLive(LiveWords(phase: lost ? .lost : .listening, text: words)) }
+            return model
+        }
+        func words(_ count: Int) -> String { said.split(separator: " ").prefix(count).joined(separator: " ") }
+        func shot(_ name: String, _ model: ActivityOverlayModel, _ state: IslandPresentation = .recording) async throws {
+            let view = DictationWindowView(activity: model, presentation: state).padding(24).background(Color(white: 0.86))
+            try await render(view, name: "dictation-" + name, scheme: .light)
+        }
+        try await shot("waiting", model(speaking: false))
+        try await shot("voice", model())
+        try await shot("words-1-line", model(words(7)))
+        try await shot("words-3-lines", model(words(22)))
+        try await shot("words-long", model(said))
+        try await shot("no-spaces", model("これは日本語の文章で、単語の間に空白がないので、行の終わりで折り返す必要があります。"))
+        try await shot("connection-lost", model(words(16), lost: true))
+        try await shot("finishing", model(said), .processing)
+        try await shot("finishing-no-words", model(), .processing)
+        let small = model(words(12)); small.minimized = true
+        try await shot("small", small)
+        let controls = model(words(12)); controls.minimized = true; controls.hovering = true
+        try await shot("small-controls", controls)
+        let finishing = model(speaking: false); finishing.minimized = true; finishing.finishedAt = now
+        try await shot("small-finishing", finishing, .processing)
+        try await shot("reviewing", model(), .reviewing)
+        try await shot("done", model(), .completion)
     }
 
     /// One session from the first exercise to the summary, with a miss that is fixed on the second try.

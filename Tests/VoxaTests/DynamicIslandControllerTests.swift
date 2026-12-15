@@ -45,10 +45,19 @@ enum DynamicIslandControllerChecks {
         }
     }
 
+    private static let fullSize = DictationLayout.window(lines: 2).windowSize
+    private static let reviewingSize = DictationLayout.reviewing.windowSize
+
+    /// The visible shape, without the clear margin the dictation window draws its shadow in.
+    private static func shape(_ panel: NSWindow) -> CGRect {
+        panel.hasShadow ? panel.frame : panel.frame.insetBy(dx: DictationLayout.margin, dy: DictationLayout.margin)
+    }
+
     private static func expectBottomPlacement(_ panel: NSWindow) throws {
         guard let screen = panel.screen else { throw IslandCheckError.missingScreen }
         try unitEqual(panel.frame.midX, screen.frame.midX)
-        try unitEqual(panel.frame.minY, screen.visibleFrame.minY + 20)
+        // Every state rests on the same line, so the review grows out of the window before it.
+        try unitEqual(shape(panel).minY, screen.visibleFrame.minY + 20)
         try unitExpect(screen.visibleFrame.contains(panel.frame))
     }
 
@@ -81,13 +90,13 @@ enum DynamicIslandControllerChecks {
         show(.listening, on: island)
         try await waitFor { window(for: island)?.isVisible == true }
         guard let panel = window(for: island) else { throw IslandCheckError.missingPanel }
-        try unitEqual(panel.frame.size, VoxaIslandView.orbWindowSize)
+        try unitEqual(panel.frame.size, fullSize)
         try expectBottomPlacement(panel)
-        // A system shadow would outline the orb's voice glow with a dark rim.
+        // The system shadow would lag behind the window's changing outline.
         try unitExpect(!panel.hasShadow)
 
         show(.transcribing, on: island)
-        try await waitFor { panel.frame.size == VoxaIslandView.orbWindowSize }
+        try await waitFor { panel.frame.size == fullSize }
         try expectBottomPlacement(panel)
         analyze(feedback, id: context.id)
         try await waitFor { !feedback.isAnalyzing && feedback.hasReview }
@@ -127,7 +136,7 @@ enum DynamicIslandControllerChecks {
         island.finishDelivery()
         try unitEqual(island.model.phase, .idle)
         try unitExpect(island.model.awaitingFeedback)
-        try await waitFor { panel.isVisible && panel.frame.size == VoxaIslandView.orbWindowSize }
+        try await waitFor { panel.isVisible && panel.frame.size == reviewingSize }
         try expectBottomPlacement(panel)
         await gate.open()
         try await waitFor { feedback.panelVisible && panel.isVisible && panel.frame.width == FeedbackReviewView.width(for: feedback) && panel.frame.height > 100 }
@@ -260,16 +269,16 @@ enum DynamicIslandControllerChecks {
         try await Task.sleep(for: .milliseconds(50))
         try unitEqual(panel.frame, target)
         show(.transcribing, on: island)
-        try await waitFor { panel.frame.size == VoxaIslandView.orbWindowSize }
-        try unitEqual(panel.frame.midX, target.midX)
-        try unitEqual(panel.frame.minY, target.minY)
+        try await waitFor { panel.frame.size == fullSize }
+        try unitEqual(panel.frame, target)
+        let anchor = shape(panel)
         analyze(feedback, id: context.id)
         feedback.deliveryFinished(id: context.id)
         feedback.updateDictation(.idle)
         island.hide()
         try await waitFor { panel.isVisible && panel.frame.width == FeedbackReviewView.width(for: feedback) && panel.frame.height > 100 }
-        try unitEqual(panel.frame.midX, target.midX)
-        try unitEqual(panel.frame.minY, target.minY)
+        try unitEqual(shape(panel).midX, anchor.midX)
+        try unitEqual(shape(panel).minY, anchor.minY)
         island.shutdown()
 
         let reopened = DynamicIslandController(feedback: feedback, defaults: defaults)
@@ -277,13 +286,94 @@ enum DynamicIslandControllerChecks {
         show(.listening, on: reopened)
         try await waitFor { window(for: reopened)?.isVisible == true }
         guard let restored = window(for: reopened) else { throw IslandCheckError.missingPanel }
-        try unitEqual(restored.frame.size, VoxaIslandView.orbWindowSize)
-        try unitEqual(restored.frame.midX, target.midX)
-        try unitEqual(restored.frame.minY, target.minY)
+        try unitEqual(restored.frame, target)
         await feedback.shutdown()
     }
 
+    static func liveWordsGrowTheWindowAndItsSizeIsRemembered() async throws {
+        let suite = "com.voxa.island-size-checks." + UUID().uuidString
+        let defaults = UserDefaults(suiteName: suite)!
+        defer { defaults.removePersistentDomain(forName: suite) }
+        let feedback = makeFeedback()
+        feedback.setEnabled(false)
+        let island = DynamicIslandController(feedback: feedback, defaults: defaults)
+        defer { island.shutdown() }
+        show(.listening, on: island)
+        try await waitFor { window(for: island)?.isVisible == true }
+        guard let panel = window(for: island) else { throw IslandCheckError.missingPanel }
+        let sentence = "So for this problem I would use a hash map to store the numbers I have already seen. "
+        island.updateLive(LiveWords(phase: .listening, text: "So for"))
+        try unitEqual(island.model.lines.count, 1)
+        try await Task.sleep(for: .milliseconds(50))
+        try unitEqual(panel.frame.size, fullSize) // Two lines of room from the start.
+        for (count, lines) in [(2, 4), (6, 4)] {
+            island.updateLive(LiveWords(phase: .listening, text: String(repeating: sentence, count: count)))
+            try unitExpect(island.model.lines.count >= lines)
+            try await waitFor { panel.frame.size == DictationLayout.window(lines: lines).windowSize }
+            try expectBottomPlacement(panel)
+        }
+        // The session clears its words when it delivers them; the window keeps them while it closes.
+        show(.transcribing, on: island)
+        let words = island.model.live
+        island.updateLive(LiveWords())
+        try unitEqual(island.model.live, words)
+
+        // Small: a pill that opens its controls under the pointer, and stays small after a restart.
+        show(.listening, on: island)
+        try unitExpect(island.model.lines.isEmpty) // A new recording starts empty.
+        island.model.onToggleSize()
+        try await waitFor { panel.frame.size == DictationLayout.small.windowSize }
+        try expectBottomPlacement(panel)
+        island.model.hovering = true
+        try await waitFor { panel.frame.size == DictationLayout.smallControls.windowSize }
+        island.model.hovering = false
+        show(.transcribing, on: island)
+        try await waitFor { panel.frame.size == DictationLayout.small.windowSize }
+        let reopened = DynamicIslandController(feedback: feedback, defaults: defaults)
+        try unitExpect(reopened.model.minimized)
+        reopened.model.onToggleSize()
+        try unitExpect(!DynamicIslandController(feedback: feedback, defaults: defaults).model.minimized)
+        reopened.shutdown()
+
+        // A recording that starts while the window fades out must keep it on screen.
+        island.hide()
+        try await waitFor { island.model.leaving }
+        show(.listening, on: island)
+        try await Task.sleep(for: .milliseconds(500))
+        try unitExpect(panel.isVisible)
+        try unitExpect(!island.model.leaving)
+        await feedback.shutdown()
+    }
+
+    static func wordsWrapWithoutMoving() async throws {
+        // Ten points a character makes the arithmetic visible.
+        func wrap(_ text: String, _ width: CGFloat) -> [[String]] {
+            LiveLine.wrap(text, width: width, space: 10) { CGFloat($0.count) * 10 }.map { $0.words.map(\.text) }
+        }
+        try unitEqual(wrap("", 100), [])
+        try unitEqual(wrap("  one two\nthree ", 100), [["one", "two"], ["three"]])
+        try unitEqual(wrap("12345 1234", 100), [["12345", "1234"]]) // Exactly full.
+        try unitEqual(wrap("abcdefghijklmnopqrstuvwxyz hi", 100), [["abcdefghij"], ["klmnopqrst"], ["uvwxyz", "hi"]])
+        // Adding words, or finishing one, never changes an earlier line.
+        let text = "so for this problem I would use a hash map to store the numbers"
+        var previous: [LiveLine] = []
+        for end in text.indices {
+            let lines = LiveLine.wrap(String(text[..<end]), width: 160, space: 10) { CGFloat($0.count) * 10 }
+            try unitExpect(lines.count >= previous.count)
+            try unitEqual(Array(lines.prefix(max(0, previous.count - 1))), Array(previous.dropLast()))
+            let ids = lines.flatMap(\.words).map(\.id)
+            try unitEqual(ids, Array(0..<ids.count))
+            previous = lines
+        }
+        let model = ActivityOverlayModel()
+        for level in [0.4, 0.4, .nan, 3] { model.recordLevel(level) }
+        try unitEqual(Array(model.levels.suffix(4)), [0.4, 0.4, 0, 1]) // Unchanged readings still advance.
+        try unitEqual(model.levels.count, ActivityOverlayModel.silence.count)
+    }
+
     static let all: [(String, @MainActor () async throws -> Void)] = [
+        ("native island: live words grow the window, and its small size is remembered", liveWordsGrowTheWindowAndItsSizeIsRemembered),
+        ("native island: live words wrap without moving", wordsWrapWithoutMoving),
         ("native island: recording, processing and fast feedback resize the same window", fastFeedbackResizesTheMountedWindow),
         ("native island: delayed feedback grows from the waiting bar", delayedFeedbackResizesTheWaitingBar),
         ("native island: pasted text hides immediately without feedback", pastedTextWithoutFeedbackHidesTheBar),
@@ -322,6 +412,8 @@ final class DynamicIslandControllerTests: XCTestCase {
     func testPastedTextWithoutFeedbackHidesBar() async throws { try await DynamicIslandControllerChecks.pastedTextWithoutFeedbackHidesTheBar() }
     func testFeedbackCreatesAndReopensWindow() async throws { try await DynamicIslandControllerChecks.feedbackCreatesAndReopensItsFullWindow() }
     func testExpandingAFixGrowsWindowUpward() async throws { try await DynamicIslandControllerChecks.expandingAFixGrowsTheWindowUpward() }
+    func testLiveWordsGrowTheWindow() async throws { try await DynamicIslandControllerChecks.liveWordsGrowTheWindowAndItsSizeIsRemembered() }
+    func testWordsWrapWithoutMoving() async throws { try await DynamicIslandControllerChecks.wordsWrapWithoutMoving() }
     func testDraggedPositionSurvivesRestart() async throws { try await DynamicIslandControllerChecks.draggedPositionSurvivesFeedbackAndRestart() }
 }
 #endif

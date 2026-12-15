@@ -79,9 +79,9 @@ private enum IslandStep: String, CaseIterable, Identifiable {
     }
     var detail: String {
         switch self {
-        case .ready: return "No bar while idle, after cancellation, or when recording fails."
+        case .ready: return "No window while idle, after cancellation, or when recording fails."
         case .preparing: return "The microphone is starting. The waveform is still flat."
-        case .listening: return "Live waveform with cancel and the red stop control."
+        case .listening: return "Words appear as they are heard. Stop and Cancel show their shortcuts."
         case .finishing: return "Briefly shown while the audio recording finishes."
         case .transcribing: return "Shown while your audio is turned into text and inserted."
         case .reviewing: return "Shown when text is delivered but English feedback is still loading."
@@ -112,7 +112,11 @@ private final class IslandFixtures: ObservableObject {
             Task { @MainActor in
                 guard let self, self.step == .listening else { return }
                 let time = Date.timeIntervalSinceReferenceDate
-                self.activity.level = 0.1 + pow((sin(time * 2.8) + 1) / 2, 2) * 0.7
+                self.activity.recordLevel(0.1 + pow((sin(time * 2.8) + 1) / 2, 2) * 0.7)
+                // Words arrive at speaking pace after a short wait, as from a live model.
+                let spoken = Date().timeIntervalSince(self.activity.startedAt ?? Date()) - 0.8
+                let words = self.scenario.transcript.split(separator: " ").prefix(max(0, Int(spoken * 3)))
+                self.activity.updateLive(LiveWords(phase: .listening, text: words.joined(separator: " ")))
             }
         }
     }
@@ -125,6 +129,7 @@ private final class IslandFixtures: ObservableObject {
 
     private func wireActions() {
         activity.onStart = { [weak self] in self?.show(.listening) }
+        activity.onToggleSize = { [weak self] in self?.activity.minimized.toggle() }
         activity.onCancel = { [weak self] in self?.cancel() }
         activity.onStop = { [weak self] in
             guard let self else { return }
@@ -233,10 +238,11 @@ private final class IslandFixtures: ObservableObject {
         }
         if phase == .listening && previous != .listening {
             activity.startedAt = Date(); activity.finishedAt = nil
+            activity.beginRecording()
         } else if previous == .listening && phase != .listening {
             activity.finishedAt = Date()
         }
-        activity.content = .init(title: next.title, subtitle: nil)
+        activity.content = .init(title: next.title, subtitle: nil, stopShortcut: "⌥ F")
         activity.level = next == .listening ? 0.3 : 0
         activity.awaitingFeedback = next == .reviewing
         activity.phase = phase
@@ -394,7 +400,7 @@ private struct IslandGalleryView: View {
                 if fixtures.step == .ready {
                     VStack(spacing: 8) {
                         Image(systemName: "eye.slash").font(.system(size: 20))
-                        Text("The bar is hidden").font(.system(size: 13))
+                        Text("The window is hidden").font(.system(size: 13))
                     }
                     .foregroundStyle(backdrop == "Light" ? Color.black.opacity(0.5) : Color.white.opacity(0.8))
                     .frame(maxWidth: .infinity, maxHeight: .infinity)

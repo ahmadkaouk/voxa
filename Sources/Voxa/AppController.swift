@@ -153,10 +153,14 @@ final class AppController: ObservableObject {
                 if case .idle = next, previous.isDiscarding { self.sounds.play(.recordingEnded) }
                 self.present(next, level: self.session.level)
             }.store(in: &subscriptions)
-        session.$level.removeDuplicates().sink { [weak self] level in
+        session.$level.sink { [weak self] level in
             guard let self, self.isReady, !self.closing,
                   case .recording = self.session.state else { return }
             self.overlay.updateLevel(level)
+        }.store(in: &subscriptions)
+        session.$live.removeDuplicates().sink { [weak self] words in
+            guard let self, self.isReady, !self.closing else { return }
+            self.overlay.updateLive(words)
         }.store(in: &subscriptions)
         observe(.default, NSApplication.didBecomeActiveNotification) { $0.refreshPermissions() }
         let workspace = NSWorkspace.shared.notificationCenter
@@ -482,7 +486,7 @@ final class AppController: ObservableObject {
     private func show(_ phase: ActivityOverlayPhase, title: String, level: Double = 0) {
         guard !closing, isReady else { return }
         overlay.show(phase, content: ActivityOverlayContent(title: title, subtitle: phase == .idle ? toggleHotkey.label : nil,
-                     cancelShortcut: cancelHotkey.symbolLabel),
+                     cancelShortcut: cancelHotkey.symbolLabel, stopShortcut: toggleHotkey.symbolLabel),
                      level: level, onStart: { [weak self] in self?.startRecording() },
                      onCancel: { [weak self] in self?.session.cancel() },
                      onStop: { [weak self] in self?.session.stop() })

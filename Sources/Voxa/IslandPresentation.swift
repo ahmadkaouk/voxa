@@ -41,20 +41,23 @@ enum IslandPresentation: Equatable {
     /// Keep every state above the Dock at the same bottom edge. Feedback grows
     /// upward while remaining horizontally aligned with the physical screen center.
     static func defaultFrame(for presentation: Self, size: CGSize,
-                             screenFrame: CGRect, visibleFrame: CGRect) -> CGRect {
+                             screenFrame: CGRect, visibleFrame: CGRect, margin: CGFloat = 0) -> CGRect {
         guard presentation != .hidden else { return .zero }
         let visible = visibleFrame.standardized
         return bottomAnchoredFrame(size: size, visibleFrame: visible,
-                                   centerX: screenFrame.midX, bottomY: visible.minY + 20)
+                                   centerX: screenFrame.midX, bottomY: visible.minY + 20, margin: margin)
     }
 
     /// Keep a dragged position stable as recording changes into feedback. Clamp
     /// larger reviews to the usable desktop without overwriting the saved anchor.
+    /// `margin` is clear space inside `size` around the visible shape. The anchor and the
+    /// screen limits apply to the shape, so states with and without a margin line up.
     static func bottomAnchoredFrame(size: CGSize, visibleFrame: CGRect,
-                                    centerX: CGFloat, bottomY: CGFloat) -> CGRect {
-        let fitted = frame(size: size, visibleFrame: visibleFrame, centerX: centerX)
+                                    centerX: CGFloat, bottomY: CGFloat, margin: CGFloat = 0) -> CGRect {
+        let shape = CGSize(width: size.width - 2 * margin, height: size.height - 2 * margin)
+        let fitted = frame(size: shape, visibleFrame: visibleFrame, centerX: centerX)
         return frame(size: fitted.size, visibleFrame: visibleFrame,
-                     centerX: centerX, topY: bottomY + fitted.height)
+                     centerX: centerX, topY: bottomY + fitted.height).insetBy(dx: -margin, dy: -margin)
     }
 
     /// Grow downward from a stable top edge and keep the island on its chosen screen.

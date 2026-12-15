@@ -15,9 +15,12 @@ cat > "$APP_DIR/Contents/Info.plist" <<'PLIST'
 <key>LSMinimumSystemVersion</key><string>13.0</string>
 </dict></plist>
 PLIST
+sources=()
+for source in "$ROOT_DIR"/Sources/Voxa/*.swift; do
+  case "${source##*/}" in VoxaApp.swift) ;; *) sources+=("$source") ;; esac
+done
 swiftc -parse-as-library -module-cache-path "$ROOT_DIR/.build/preview-module-cache" \
-  "$ROOT_DIR/Sources/Voxa/ActivityOverlay.swift" \
-  "$ROOT_DIR/Sources/Voxa/DictationSounds.swift" \
+  "${sources[@]}" \
   "$ROOT_DIR/scripts/preview/OverlayPreview.swift" \
   -o "$APP_DIR/Contents/MacOS/VoxaOverlayPreview"
 printf 'Built preview: %s\n' "$APP_DIR"

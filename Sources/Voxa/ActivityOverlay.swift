@@ -15,6 +15,7 @@ struct ActivityOverlayContent: Equatable {
     let title: String
     let subtitle: String?
     var cancelShortcut = "Esc"
+    var stopShortcut = ""
 }
 
 /// The hosting view stays mounted as meter events arrive, preserving hover and motion.
@@ -25,10 +26,52 @@ final class ActivityOverlayModel: ObservableObject {
     @Published var startedAt: Date?
     @Published var finishedAt: Date?
     @Published var awaitingFeedback = false
+    /// What the native window is showing. nil in galleries, which show the state itself.
+    @Published var presented: IslandPresentation?
+    /// The window is fading out.
+    @Published var leaving = false
+    @Published private(set) var live = LiveWords()
+    @Published private(set) var lines: [LiveLine] = []
+    /// Recent voice levels, oldest first, drawn as the waveform.
+    @Published private(set) var levels = ActivityOverlayModel.silence
+    @Published var minimized = false
+    @Published var hovering = false
+    static let silence = [Double](repeating: 0, count: 60)
+    private static let wordFont = Look.measuringFont(18, weight: 500)
+    private static func measure(_ text: String) -> CGFloat {
+        (text as NSString).size(withAttributes: [.font: wordFont]).width
+    }
+    static let wordSpacing = measure(" ")
     var onStart: () -> Void = {}
     var onCancel: () -> Void = {}
     var onStop: () -> Void = {}
     var onMove: (_ start: CGPoint, _ current: CGPoint, _ ended: Bool) -> Void = { _, _, _ in }
+    var onToggleSize: () -> Void = {}
+
+    /// A new recording starts with an empty window.
+    func beginRecording() {
+        live = LiveWords(); lines = []; levels = Self.silence
+    }
+
+    /// The words stay on screen until the next recording, while the window finishes and leaves.
+    func updateLive(_ next: LiveWords) {
+        guard next.phase != .off, next != live else { return }
+        live = next
+        let wrapped = LiveLine.wrap(next.text, width: DictationLayout.textWidth - DictationLayout.cursorWidth,
+                                    space: Self.wordSpacing, measure: Self.measure)
+        if wrapped != lines { lines = wrapped }
+    }
+
+    /// Called at a steady pace while recording, so silence moves the waveform along too.
+    func recordLevel(_ value: Double) {
+        let value = value.isFinite ? max(0, min(1, value)) : 0
+        if level != value { level = value }
+        levels = Array(levels.dropFirst()) + [value]
+    }
+
+    func layout(for presentation: IslandPresentation) -> DictationLayout? {
+        DictationLayout.resolve(presentation, minimized: minimized, hovering: hovering, lines: lines.count)
+    }
 }
 
 enum ActivityOverlayMetrics {

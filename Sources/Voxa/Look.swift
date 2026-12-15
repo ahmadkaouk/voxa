@@ -45,6 +45,8 @@ enum Look {
     static let stage = Color(nsColor: rgb(0x0F0F0E))
     static let stageTrack = Color(nsColor: rgb(0x2A2A27))
     static let stageCard = Color(nsColor: rgb(0x1C1C1A))
+    static let stageKey = Color(nsColor: rgb(0x3D3D39))
+    static let recording = Color(nsColor: rgb(0xFF5B4D))
 
     /// Solid buttons and the focus pill: ink on light, near-white on dark.
     static let solid = dynamic(0x0F0F0E, 0xF4F4F1)
@@ -69,15 +71,26 @@ enum Look {
 
     /// Headlines and big numbers. Falls back to the bold system font when the bundled face is missing.
     static func display(_ size: CGFloat, weight: CGFloat = 700) -> Font {
-        guard registered else { return .system(size: size, weight: weight >= 650 ? .bold : .semibold) }
+        guard let font = face(size, weight: weight) else {
+            return .system(size: size, weight: weight >= 650 ? .bold : .semibold)
+        }
+        return Font(font)
+    }
+
+    /// The same face for measuring text outside SwiftUI.
+    static func measuringFont(_ size: CGFloat, weight: CGFloat) -> NSFont {
+        face(size, weight: weight) ?? .systemFont(ofSize: size, weight: weight >= 450 ? .medium : .regular)
+    }
+
+    private static func face(_ size: CGFloat, weight: CGFloat) -> NSFont? {
+        guard registered else { return nil }
         // Variation axes are addressed by their four-character tags.
         let axes: [NSNumber: NSNumber] = [
             0x7767_6874: NSNumber(value: Double(weight)),                   // wght
             0x6F70_737A: NSNumber(value: Double(min(32, max(14, size)))),   // opsz
         ]
         let descriptor = NSFontDescriptor(fontAttributes: [.family: family, .variation: axes])
-        guard let font = NSFont(descriptor: descriptor, size: size) else { return .system(size: size, weight: .bold) }
-        return Font(font)
+        return NSFont(descriptor: descriptor, size: size)
     }
 
     /// Body text in the same face, so every word Voxa draws itself shares one voice. Optical size
