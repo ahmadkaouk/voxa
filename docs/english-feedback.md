@@ -97,7 +97,7 @@ in different words from the stored one is judged `right`.
   mistakes still shows a review when the rewrite differs, and none when it is already natural.
   Verify the floating panel grows and shrinks when rows expand or the comparison toggles,
   without clipping content or moving the footer out of reach.
-- Say it again and ⌘R start a recording with the usual orb; nothing is pasted, copied or
+- Say it again and ⌘R start a recording with the usual shortcuts; nothing is pasted, copied or
   submitted, and no “output disabled” notice appears. Finishing shows the reviewing dots, then
   the same panel titled like “3 of 4 fixed”: a check on fixed rows, “Still there” with a
   You said → Better pair from the second try, “Not said this time” for skipped parts. The dark
@@ -107,12 +107,11 @@ in different words from the stored one is judged `right`.
   ⌘R passes through with no review, with a recognition-only review, and while idle.
 - A second try and Speak freely never count twice: after a second try the Progress page's
   word and minute totals are unchanged; after Speak freely they grow once.
-- Verify the review surface in light/dark appearance and with Increase Contrast. The recording orb
-  uses clear native Liquid Glass, a red ring, a live five-bar waveform and a glow that follows the
-  voice; pointing at it reveals cancel, elapsed time and a red stop control, and both actions stay
-  available to VoiceOver without the pointer. Drag the orb; the position survives a new recording
-  and relaunch. It hides after completion or cancellation and never appears while idle. Check
-  silence and Reduced Motion.
+- Verify the review surface in light/dark appearance and with Increase Contrast. The dictation
+  window stays dark. With a live model it writes words as they are heard; otherwise it shows the voice as a
+  waveform. Stop and Cancel work from the full window, from the pill under the pointer, and with VoiceOver.
+  Drag the window; its position and size choice survive a new recording and relaunch. It hides after
+  completion or cancellation and never appears while idle. Check silence and Reduced Motion.
 - Short reviews fit their contents; longer reviews scroll while footer actions remain
   visible. Recognition issues appear as one “Not counted … probably misheard” line and
   never as fixes. Check whole-phrase rewrites, long excerpts, a long natural version and
@@ -167,7 +166,7 @@ in different words from the stored one is judged `right`.
 - Close during permission, capture, transcription or checking must not leave capture active
   or revive a stale result. A session with at least one answer adds one practice session to
   Progress, also when left early; one with none adds nothing.
-- Speak freely records with the usual orb and shortcuts, pastes nothing, and ends in a
+- Speak freely records with the usual window and shortcuts, pastes nothing, and ends in a
   normal review. Another topic cycles suggestions. It is disabled while feedback is off.
 
 `./scripts/preview-feedback.sh` renders the shipping SwiftUI views with synthetic

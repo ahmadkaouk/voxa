@@ -15,12 +15,15 @@ coaching helps you learn from what you say while you work.
   clipboard when safe.
 - **Finish and send.** Use a separate shortcut to paste and press Return in the
   same app—handy for sending a message.
-- **Stay in your flow.** One floating panel takes you from the live waveform
-  through transcription to English feedback. It appears above the Dock; drag
-  the orb or feedback header to move it. Voxa remembers its position.
+- **See your words as you speak.** With Mistral’s live model, the dictation window
+  writes what you say while you say it, and pastes it as soon as you stop. Other
+  models show your voice and write the text at the end.
+- **Stay in your flow.** The window sits above the Dock and becomes your English
+  feedback. Drag it anywhere, or shrink it to a small pill. Voxa remembers both.
 
-The recording bar uses native Liquid Glass on macOS 26 and later, with
-translucent material on earlier versions. Audio cues mark recording events.
+<img src="assets/screenshots/dictation.png" alt="Voxa dictation window with three lines of text being written as it is spoken, the elapsed time, and Stop and Cancel buttons with their shortcuts" width="488">
+
+Audio cues mark recording events.
 Choose **Model**, **Output**, and **Max Recording** directly in the menu bar.
 Changes made during dictation apply to the next recording.
 
@@ -77,9 +80,9 @@ Enable **Coach → English feedback** in the menu bar.
 ## Get started
 
 You’ll need **macOS 13 or later**, an **OpenAI API key**, and an internet connection.
-OpenAI API usage is billed separately. To transcribe with Mistral’s **Voxtral Small
-Transcribe 3** instead, also add a **Mistral API key** and choose it under **Model** in
-the menu bar. English feedback and practice checks still use OpenAI.
+OpenAI API usage is billed separately. To transcribe with Mistral instead, also add a
+**Mistral API key** and choose a model under **Model** in the menu bar: **Voxtral Mini
+Realtime 3** writes while you speak, **Voxtral Small Transcribe 3** after you stop. English feedback and practice checks still use OpenAI.
 
 Voxa currently installs from source and requires Swift 6.0+ developer tools.
 Follow the [installation guide](docs/usage.md#install), then:
@@ -106,8 +109,8 @@ shortcuts.
 
 ## Your data
 
-Audio is sent to OpenAI for transcription, or to Mistral when the Voxtral model is
-selected. English coaching is off by default;
+Audio is sent to OpenAI for transcription, or to Mistral when a Voxtral model is
+selected. The live model receives it while you speak, the others after you stop. English coaching is off by default;
 when enabled, it also sends your dictated text for feedback, with additional API
 usage. Saying it again sends both attempts for comparison. Practice sends the habit,
 its short examples and your answer; spoken answers also use transcription. Nearby-text context is off by default. When

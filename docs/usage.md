@@ -65,9 +65,17 @@ nearby-text switches are under **Coach**. Missing permissions have
 **Enable…** actions in the menu bar that open macOS System Settings.
 
 Settings contains **General** for permissions, **Shortcuts**, **Privacy**, and **API Keys**.
-The **Model** menu offers GPT-Transcribe and GPT-4o Mini Transcribe (OpenAI) and
-Voxtral Small Transcribe 3 (Mistral). Voxtral uses your Mistral key; English feedback
+The **Model** menu offers GPT-Transcribe and GPT-4o Mini Transcribe (OpenAI), and
+Voxtral Small Transcribe 3 and Voxtral Mini Realtime 3 (Mistral). Both Voxtral models use your Mistral key; English feedback
 and practice checks always use your OpenAI key.
+
+**Voxtral Mini Realtime 3** is live: it receives your voice while you speak, writes the
+words in the dictation window, and is nearly finished when you stop. If its connection
+fails, the window says **No live words**. Keep talking: when you stop, Voxa sends the
+recording to Voxtral Small Transcribe 3 instead. Spoken practice answers also use
+Voxtral Small Transcribe 3. The other models transcribe after you stop. Mistral prices the
+two models differently; check its pricing page before switching.
+
 Change shortcuts in **Settings… → Shortcuts**.
 Click the displayed key combination to record a replacement; release the keys to save.
 Start / Stop, Finish & Send, Save feedback and Cancel / Close are configurable.
@@ -75,30 +83,36 @@ Shortcuts cannot overlap. Save feedback requires a modifier and one key;
 Cancel / Close accepts Escape or a modifier and one key.
 Press **Esc** while capturing a shortcut to cancel without closing Settings,
 or click the same control again. When editing Cancel / Close, Escape assigns Escape.
-**Max Recording** sets the recording limit; the default is five minutes. Transcription begins after
-recording finishes. Discarding a recording skips transcription and output.
+**Max Recording** sets the recording limit; the default is five minutes. Discarding a
+recording skips output, and transcription too unless a live model has already begun.
 
-The recording orb appears at the bottom center of the screen, above the Dock.
-While you speak it is a small Liquid Glass circle with a red ring, a five-bar waveform and a
-glow that follows your voice. Point at it and it opens into **×** on the left, the elapsed
-time, and a red stop button on the right. The stop button finishes and inserts the text; **×** discards
-the recording. Transcribing shows a turning ring and stays visible through text insertion. Once text is pasted or copied,
-the orb goes directly to feedback or disappears, without a completion confirmation. If English
-feedback is still being analysed after delivery, the orb shows three pulsing dots.
-When ready, the full feedback popup opens above the Dock, aligned with the orb's bottom edge.
+The dictation window appears at the bottom center of the screen, above the Dock. It is
+dark in both appearances.
 
-The orb uses clear native Liquid Glass on macOS 26 and later,
-with translucent material on older systems.
-Its controls adapt to the system appearance; Reduce Transparency and Increase Contrast use a solid surface.
-Feedback follows the system appearance:
-white in light mode and charcoal in dark mode, with green accents. Drag the orb to move it;
-drag the feedback header to move the popup. Voxa remembers the shared position across recordings and app restarts.
+- **Your words.** With a live model, words appear as they are heard. The newest stay grey
+  for a moment, and lime bars at the end follow your voice. The window grows from two to
+  four lines, then older lines scroll away. Until the first word, and with models that
+  transcribe after you stop, it shows your voice as a waveform.
+- **The bar below** shows the elapsed time, **Stop** and **Cancel** with your own shortcuts.
+  Stop inserts the text; Cancel discards the recording.
+- **The button at the top right** shrinks the window to a small pill with the time. Point
+  at the pill for cancel and stop, or click it to bring the full window back. Voxa
+  remembers the size you chose.
+
+After you stop, the window shows **Finishing** until the text is inserted, then disappears
+without a confirmation. If English feedback is still being analysed, a **Reviewing** pill
+stays. When ready, the full feedback opens in the same place, growing from the same
+bottom edge.
+
+Drag the dictation window or the feedback header to move them; Voxa remembers the shared
+position across recordings and app restarts. Feedback follows the system appearance:
+white in light mode and charcoal in dark mode, with green accents.
 Feedback grows to
 fit its contents up to a screen-safe height; longer content remains scrollable without
 visible scroll indicators. Click a fix to open its explanation and other ways to say it
 directly below that fix. The popup grows upward from its bottom edge as you
-open an explanation. Reduced Motion removes continuous
-waveform motion. Increased Contrast strengthens the outline and secondary text.
+open an explanation. Reduced Motion keeps the window's size changes and
+cursor bars still. Increased Contrast strengthens the outline and secondary text.
 
 Model, output, and recording-limit menus remain available during dictation.
 Changes made while recording or processing are saved for the next recording.
@@ -287,7 +301,8 @@ progress and practice.
 ### Dictation data
 
 Voxa records audio locally and sends the completed recording to OpenAI for
-transcription, or to Mistral when the Voxtral model is selected. **Transcription requires internet access.**
+transcription, or to Mistral when a Voxtral model is selected. With the live model, audio is
+streamed to Mistral while you speak, so a recording you cancel has already been partly sent. **Transcription requires internet access.**
 
 The app holds recordings and the latest transcript in memory; it does not save
 an audio or full-transcript history to disk. Your coach's habits, their short examples and text-free progress

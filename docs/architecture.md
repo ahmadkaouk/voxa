@@ -40,7 +40,7 @@ After a paste request is sent and its clipboard text is read, `restoringClipboar
 permits another recording while the output worker finishes its 500 ms settling
 interval and restoration. The recorder is released before delivery begins.
 Later pastes and copies remain queued behind cleanup, and its final result only
-updates the session if no newer recording has started. The bar leaves delivery on the
+updates the session if no newer recording has started. The window leaves delivery on the
 read signal without a paste confirmation. It stays hidden or shows pending English
 analysis; a ready review opens once clipboard cleanup finishes.
 
@@ -68,7 +68,17 @@ allow deterministic tests.
 | `AudioRecorder` | Owns AVAudioEngine lifecycle on a serial worker. A four-slot bounded inbox copies tap buffers without resampling or allocating audio buffers in the callback. Stop drains accepted audio; cancellation discards it. A pre-audio configuration change gets one clean engine restart for Bluetooth profile switching; later changes, interruptions, overruns, and a stalled microphone fail the recording and clean up. |
 | `AudioWAVEncoder` | Downmixes and streams conversion to 16 kHz mono PCM16 WAV, bounded by the configured 1–3,600-second limit. Meter sensitivity and smoothing affect the display only. |
 | `TranscriptionClient` | Uploads WAV data with async URLSession, the configured model, and a Bearer credential. The request timeout is 60 seconds. Redirects and automatic retries are disabled; errors are typed and no transcript/key is logged. |
+| `MistralLiveTranscriber` | Transcribes while recording, for a model where `isLive` is true. Opens one WebSocket per recording, waits for `session.created`, then sends 16 kHz PCM16 as it is captured. Audio spoken before the connection is ready is queued in order. Connecting is limited to 10 seconds and finishing to 5. Redirects are refused and no transcript/key is logged. |
 | `TranscriptOutput` | Serializes delivery and Copy Last Transcript. Autopaste saves all clipboard items/formats, sends paste, waits for consumption, and restores only if the clipboard still belongs to the operation. Clipboard Only intentionally replaces it; None skips automatic delivery. Explicit outcomes distinguish success from manual recovery. |
+
+With a live model, `DictationSession` connects and starts the microphone at the same time.
+`AudioRecorder` passes converted audio to the connection after every drained buffer and
+once more for the resampler's tail, so the streamed audio is exactly the recording.
+`DictationSession.live` publishes the words; updates are tied to the recording ID. After the
+recording stops, the final transcript of the connection is delivered. Any connection
+failure falls back to uploading the same recording with the model's `uploadModel`; an
+empty live transcript is reported as no speech instead of being uploaded again. Practice
+always uses the `uploadModel`.
 
 Audio and the latest transcript are held in memory. The app does not persist a
 recording/full-transcript history. A failed paste can be recovered with Copy Last

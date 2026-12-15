@@ -53,7 +53,13 @@ One standalone runner provides all six focused suites:
 ```
 
 They use fixture audio and isolated pasteboards, with no microphone capture or
-external API calls. The pipeline checks also exercise a disposable Keychain entry.
+external API calls. The pipeline checks also exercise a disposable Keychain entry, and
+run a WebSocket service on localhost to check live transcription.
+
+To check live transcription against Mistral itself, run
+`MISTRAL_API_KEY=… ./scripts/check-live-transcription.sh`. It streams a synthetic voice at speaking
+pace, then prints the live text, an upload of the same audio, and how long each took after the
+last word. It needs no microphone or Keychain access and costs under a cent.
 
 ## Packaging and signing
 
@@ -93,6 +99,7 @@ This check does not replace or launch either supplied app.
 | `VOXA_CODESIGN_IDENTITY` | Select the identity used to sign the app. |
 | `VOXA_OPENAI_TRANSCRIPTIONS_URL` | Override the OpenAI transcription endpoint for development. |
 | `VOXA_MISTRAL_TRANSCRIPTIONS_URL` | Override the Mistral (Voxtral) transcription endpoint for development. |
+| `VOXA_MISTRAL_REALTIME_URL` | Override the Mistral live transcription endpoint (`wss://`, or `ws://` on this Mac). |
 | `OPENAI_API_KEY` | Supply a key for environment mode, or as a fallback when the Keychain item is missing. |
 | `MISTRAL_API_KEY` | The same, for Voxtral transcription. |
 
@@ -134,10 +141,10 @@ Run `./scripts/preview-island.sh`, then open
 The compact **Voxa States** window starts in Listening. Its sidebar holds each state on screen:
 Hidden, Preparing microphone, Listening, Finishing recording, Transcribing, Reviewing, and Feedback.
 Transcribing stays visible through delivery. Pasting and copying have no completion state;
-they go directly to a waiting review, a full review, or a hidden bar. Feedback has no compact summary.
+they go directly to a waiting review, a full review, or a hidden window. Feedback has no compact summary.
 Replay runs the recording and delivery sequence through a deliberately delayed review, using the
-production `VoxaIslandView`. The recording orb reveals finish/cancel under the pointer (`showsControls` pins them open in galleries);
-feedback opens expanded automatically. Light/dark appearance and three backgrounds let you inspect the native glass.
+production `VoxaIslandView`. Listening writes the example's words at speaking pace, and the button at the top right
+shrinks the window; feedback opens expanded automatically.
 Three synthetic examples cover a single
 correction, grouped edits and a clean review. Save remains in memory, and practice is
 simulated. No microphone, credentials or transcription service is used.
@@ -152,8 +159,17 @@ contains independently tested presentation priority and frame calculations.
 
 The earlier `./scripts/preview-overlay.sh` remains a focused recording-component study.
 Its 296 × 60 expanded controls, simulated input, isolated frame key, and optional desktop
-float are useful for testing finish/cancel without replaying feedback. The production
-Dynamic Island shows a 44-point recording orb with clear native Liquid Glass on macOS 26 and later and an ultra-thin material fallback. A red ring marks recording, five bars follow the microphone level, and a red glow in the 10-point clear margin around the orb (so the resting window is 64 × 64) follows the voice. Under the pointer the orb opens into a capsule: cancel on the left, the elapsed time, and the red finish control on the right. `InactiveHover` tracks the pointer with an always-active tracking area, because Voxa is never the frontmost app while dictating. Reduce Transparency and Increase Contrast use an opaque surface. Processing, completion and the waiting review keep the orb's size. Feedback opens directly at 840 points wide with fixes beside the natural version, or 460 points when a review has only one of the two.
+float are useful for testing finish/cancel without replaying feedback.
+
+The production window is `DictationWindowView`. `DictationLayout` decides its shape and size: 440 points wide with
+two to four 26-point lines, a 44-point pill, the pill with its controls, the waiting review, or the completion
+check. The view draws to that size and `DynamicIslandController` sizes the native window from it, so dictation states are never
+measured. The native window grows before the shape animates and shrinks after it, and has a 16-point clear margin for
+the shape's own shadow; saved positions refer to the shape. `LiveLine.wrap` breaks words into lines itself, so finished lines
+never move and the cursor can follow the last word. The view fades its own contents, because an animated
+`NSWindow.alphaValue` can stay stuck when macOS skips the animation. `InactiveHover` tracks the pointer over the pill
+with an always-active tracking area, because Voxa is never the frontmost app while dictating. The chosen size is saved in `VoxaDictationSmall.v1`.
+Feedback opens directly at 840 points wide with fixes beside the natural version, or 460 points when a review has only one of the two.
 
 For the recording-bar design study, run `./scripts/preview-recording-styles.sh` and
 open `dist/apps.noindex/Voxa Glass Preview.app`. It opens the refined **Compact native**
@@ -193,12 +209,12 @@ shell is opaque and follows the system color scheme: off-white in light mode, ne
 
 Production recording and feedback use `DynamicIslandController`. `IslandPresentation.defaultFrame`
 places every state horizontally at the physical screen center with its bottom 20 points above the usable desktop edge.
-Feedback grows upward from that same bottom edge, including when explanations open or close. SwiftUI drag gestures cover the orb and the review header, leaving buttons usable. The controller skips resizing during a drag and saves the display-relative horizontal center and bottom edge in `VoxaIslandPosition.v1`. It restores that anchor across recordings and app restarts, clamps larger reviews to the usable desktop, and falls back to bottom center if the saved display is disconnected. Native checks use isolated defaults to verify drag, resize and restoration. The controller limits feedback to 800 points
+Feedback grows upward from that same bottom edge, including when explanations open or close. SwiftUI drag gestures cover the dictation window's background and the review header, leaving buttons usable. The controller skips resizing during a drag and saves the display-relative horizontal center and bottom edge in `VoxaIslandPosition.v1`. It restores that anchor across recordings and app restarts, clamps larger reviews to the usable desktop, and falls back to bottom center if the saved display is disconnected. Native checks use isolated defaults to verify drag, resize and restoration. The controller limits feedback to 800 points
 or the screen height minus 64 points, whichever is smaller. The hosting view disables automatic
 window constraints, while keeping intrinsic content measurement enabled. The controller measures the hosting view after presentation changes, and the shell reports later size changes such as explanation changes through `onGeometryChange`. Feedback uses its content's natural height up to the limit, then scrolls without visible
-indicators. Hover does not affect its size; explicit explanation actions fit the panel to its content. `FeedbackPanelController` is retained for standalone
+indicators. Hover does not affect the review's size; explicit explanation actions fit the panel to its content. `FeedbackPanelController` is retained for standalone
 component previews and is no longer constructed by `AppController`.
-`./scripts/preview-feedback.sh` renders the review and its second-try state, the Coach
+`./scripts/preview-feedback.sh` renders every state of the dictation window, the review and its second-try state, the Coach
 window's three pages with and without history, a practice session from the first exercise
 to the summary, and the Shortcuts page under `.build/feedback-previews/`, in light and dark.
 It builds a minimal app bundle so the headline font loads as it does in the packaged app.
