@@ -43,7 +43,6 @@ enum NativeSetupChecks {
             let submit = HotkeyOption.fromRaw(migrated.finishAndSubmitHotkey)!
             try unitExpect(submit.isValidForSubmit && !submit.overlaps(.optionF))
             try unitExpect(migrated.englishFeedbackEnabled && migrated.automaticContextEnabled)
-            try unitExpect(!migrated.fixMistakesEnabled && !migrated.dictation.fixesMistakes) // Sends text, so never on by itself.
             try unitEqual(migrated.toggleHotkey, "option_f")
             let encoded = try JSONSerialization.jsonObject(with: JSONEncoder().encode(migrated)) as! [String: Any]
             try unitExpect(encoded["holdHotkey"] == nil && encoded["finishAndSubmitHotkey"] != nil)
@@ -259,10 +258,7 @@ enum NativeSetupChecks {
             try store.save(value)
             try unitEqual(try PreferencesStore(defaults: defaults).load(), value)
             value.model = ModelOption.voxtralSmallTranscribe.rawValue
-            value.fixMistakesEnabled = true
             try store.save(value)
-            let fixes = try PreferencesStore(defaults: defaults).load().dictation.fixesMistakes
-            try unitExpect(fixes)
             try unitEqual(try PreferencesStore(defaults: defaults).load().dictation.model, .voxtralSmallTranscribe)
         }
     }

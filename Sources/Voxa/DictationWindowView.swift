@@ -104,9 +104,6 @@ struct DictationWindowView: View {
                     if activity.live.phase == .lost {
                         Text("· No live words")
                             .help("Still recording. Voxa will transcribe it when you stop.")
-                    } else if activity.live.fixesFailing {
-                        Text("· Not fixing mistakes")
-                            .help("The fixes could not be loaded. Your words are pasted as you said them.")
                     }
                 } else { Text("Finishing") }
             }
@@ -224,13 +221,8 @@ private struct LiveWordsView: View {
                 HStack(spacing: ActivityOverlayModel.wordSpacing) {
                     ForEach(line.words) { word in
                         Text(word.text).fixedSize()
-                            .foregroundStyle(word.marked ? Look.onLime
-                                : recording && !word.broken && word.index >= words - Self.freshWords ? Look.heroSecondary : .white)
-                            .background {
-                                // Reaches into the spaces, so neighbouring fixes read as one mark.
-                                RoundedRectangle(cornerRadius: 4).fill(Look.lime).padding(.horizontal, -2.5)
-                                    .opacity(word.marked ? 1 : 0)
-                            }
+                            .foregroundStyle(recording && !word.broken && word.id >= words - Self.freshWords
+                                ? Look.heroSecondary : .white)
                             .transition(.opacity)
                     }
                     if recording, line.id == lines.count - 1 {
@@ -250,7 +242,7 @@ private struct LiveWordsView: View {
                     .frame(height: DictationLayout.lineHeight)
                 Color.black
             }
-            .padding(.leading, -4).padding(.trailing, -DictationLayout.cursorWidth) // Room for a mark, and the bars.
+            .padding(.trailing, -DictationLayout.cursorWidth)
         }
         .accessibilityElement(children: .ignore)
         .accessibilityLabel("Heard so far").accessibilityValue(activity.live.text)

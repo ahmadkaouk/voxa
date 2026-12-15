@@ -187,12 +187,6 @@ struct FeedbackClient: FeedbackAnalyzing {
         return try Self.parse(try await response(body: body, apiKey: apiKey), transcript: transcript)
     }
 
-    /// The same client, no longer following changes of service in Settings.
-    func keepingService() -> FeedbackClient {
-        FeedbackClient(endpoint: endpoint, anthropicEndpoint: anthropicEndpoint,
-                       service: service ?? FeedbackServiceSetting.shared.current, claudeModel: claudeModel, session: session)
-    }
-
     /// Shared transport for feedback, second tries and practice; same endpoint and privacy boundaries.
     /// `body` is always in the OpenAI chat shape built by `structuredRequest`, and the reply always
     /// comes back in that shape: with Claude, both are translated here, so every parser stays the same.

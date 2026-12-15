@@ -347,11 +347,8 @@ enum DynamicIslandControllerChecks {
 
     static func wordsWrapWithoutMoving() async throws {
         // Ten points a character makes the arithmetic visible.
-        func lines(_ live: LiveWords, _ width: CGFloat, marked: Set<Int> = []) -> [LiveLine] {
-            LiveLine.wrap(LiveLine.words(live, marked: marked), width: width, space: 10) { CGFloat($0.count) * 10 }
-        }
         func wrap(_ text: String, _ width: CGFloat) -> [[String]] {
-            lines(LiveWords(text: text), width).map { $0.words.map(\.text) }
+            LiveLine.wrap(text, width: width, space: 10) { CGFloat($0.count) * 10 }.map { $0.words.map(\.text) }
         }
         try unitEqual(wrap("", 100), [])
         try unitEqual(wrap("  one two\nthree ", 100), [["one", "two"], ["three"]])
@@ -361,33 +358,14 @@ enum DynamicIslandControllerChecks {
         let text = "so for this problem I would use a hash map to store the numbers"
         var previous: [LiveLine] = []
         for end in text.indices {
-            let lines = lines(LiveWords(text: String(text[..<end])), 160)
+            let lines = LiveLine.wrap(String(text[..<end]), width: 160, space: 10) { CGFloat($0.count) * 10 }
             try unitExpect(lines.count >= previous.count)
             try unitEqual(Array(lines.prefix(max(0, previous.count - 1))), Array(previous.dropLast()))
-            let words = lines.flatMap(\.words)
-            try unitEqual(words.map(\.index), Array(0..<words.count))
-            try unitEqual(Set(words.map(\.id)).count, words.count)
+            let ids = lines.flatMap(\.words).map(\.id)
+            try unitEqual(ids, Array(0..<ids.count))
             previous = lines
         }
-
-        // A fix keeps the identity of every word that stays, in its own sentence and the next.
-        let heard = LiveWords(phase: .listening, text: "How we can avoid this? We use hash map.")
-        var fixed = heard
-        fixed.fixes = [0: "How can we avoid this?"]
-        let before = lines(heard, 10_000)[0].words, after = lines(fixed, 10_000, marked: [0])[0].words
-        try unitEqual(after.map(\.text).joined(separator: " "), "How can we avoid this? We use hash map.")
-        try unitEqual(after.filter(\.marked).count, 1)
-        try unitEqual(after.filter { word in !before.contains { $0.id == word.id } }.map(\.marked), [true])
-        try unitEqual(Array(after.suffix(4)), Array(before.suffix(4)))
-        try unitExpect(!lines(fixed, 10_000)[0].words.contains(where: \.marked)) // The mark goes, the fix stays.
         let model = ActivityOverlayModel()
-        model.beginRecording()
-        model.updateLive(heard)
-        try unitExpect(!model.lines.flatMap(\.words).contains(where: \.marked))
-        model.updateLive(fixed)
-        try unitEqual(model.lines.flatMap(\.words).filter(\.marked).count, 1)
-        try await waitFor { !model.lines.flatMap(\.words).contains(where: \.marked) }
-        try unitEqual(model.lines.flatMap(\.words).map(\.text), after.map(\.text))
         for level in [0.4, 0.4, .nan, 3] { model.recordLevel(level) }
         try unitEqual(Array(model.levels.suffix(4)), [0.4, 0.4, 0, 1]) // Unchanged readings still advance.
         try unitEqual(model.levels.count, ActivityOverlayModel.silence.count)
@@ -395,7 +373,7 @@ enum DynamicIslandControllerChecks {
 
     static let all: [(String, @MainActor () async throws -> Void)] = [
         ("native island: live words grow the window, and its small size is remembered", liveWordsGrowTheWindowAndItsSizeIsRemembered),
-        ("native island: live words wrap without moving, and fixes keep their place", wordsWrapWithoutMoving),
+        ("native island: live words wrap without moving", wordsWrapWithoutMoving),
         ("native island: recording, processing and fast feedback resize the same window", fastFeedbackResizesTheMountedWindow),
         ("native island: delayed feedback grows from the waiting bar", delayedFeedbackResizesTheWaitingBar),
         ("native island: pasted text hides immediately without feedback", pastedTextWithoutFeedbackHidesTheBar),

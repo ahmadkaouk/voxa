@@ -16,13 +16,12 @@ struct Preferences: Codable, Equatable {
     var contextExcludedApps: [ContextExcludedApp] = []
     var feedbackService = FeedbackService.openAI.rawValue
     var claudeModel = ClaudeModel.sonnet.rawValue
-    var fixMistakesEnabled = false
 
     init() {}
 
     private enum CodingKeys: String, CodingKey {
         case toggleHotkey, finishAndSubmitHotkey, model, outputMode, maxRecordingSeconds, apiKeySource, englishFeedbackEnabled
-        case automaticContextEnabled, contextExcludedApps, feedbackService, claudeModel, fixMistakesEnabled
+        case automaticContextEnabled, contextExcludedApps, feedbackService, claudeModel
         case saveFeedbackHotkey, cancelHotkey, compareFeedbackHotkey, retryFeedbackHotkey
     }
     private enum LegacyKeys: String, CodingKey { case holdHotkey }
@@ -62,7 +61,6 @@ struct Preferences: Codable, Equatable {
         contextExcludedApps = try values.decodeIfPresent([ContextExcludedApp].self, forKey: .contextExcludedApps) ?? []
         feedbackService = try values.decodeIfPresent(String.self, forKey: .feedbackService) ?? FeedbackService.openAI.rawValue
         claudeModel = try values.decodeIfPresent(String.self, forKey: .claudeModel) ?? ClaudeModel.sonnet.rawValue
-        fixMistakesEnabled = try values.decodeIfPresent(Bool.self, forKey: .fixMistakesEnabled) ?? false
     }
 
     func validated() throws -> Preferences {
@@ -93,8 +91,7 @@ struct Preferences: Codable, Equatable {
                           maxRecordingSeconds: TimeInterval(maxRecordingSeconds),
                           englishFeedbackEnabled: englishFeedbackEnabled,
                           automaticContextEnabled: automaticContextEnabled,
-                          contextExcludedBundleIDs: Set(contextExcludedApps.map(\.bundleID)),
-                          fixesMistakes: fixMistakesEnabled)
+                          contextExcludedBundleIDs: Set(contextExcludedApps.map(\.bundleID)))
     }
 }
 

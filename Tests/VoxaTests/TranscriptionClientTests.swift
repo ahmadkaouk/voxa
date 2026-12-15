@@ -380,30 +380,6 @@ enum TranscriptionClientChecks {
             let text = String(decoding: try JSONSerialization.data(withJSONObject: claude), as: UTF8.self)
             try unitExpect(!text.contains(#""type":["#) && text.contains(#""anyOf""#))
         }
-        // Sentence fixes always use Haiku, and keep the service their recording started with.
-        let host = "\(UUID().uuidString.lowercased()).invalid"
-        let fixture = HTTPFixture(.response(200, try claudeReply("end_turn", text: #"{"fixed":"How can we avoid it?"}"#)))
-        TranscriptionURLProtocol.register(fixture, host: host)
-        let configuration = URLSessionConfiguration.ephemeral
-        configuration.protocolClasses = [TranscriptionURLProtocol.self]
-        let transport = URLSession(configuration: configuration)
-        defer { transport.invalidateAndCancel(); TranscriptionURLProtocol.remove(host: host) }
-        let chosen = FeedbackServiceSetting.shared.current
-        defer { FeedbackServiceSetting.shared.current = chosen }
-        FeedbackServiceSetting.shared.current = .anthropic
-        let fixer = SentenceFixClient(client: FeedbackClient(endpoint: URL(string: "https://\(host)/openai"),
-            anthropicEndpoint: URL(string: "https://\(host)/v1/messages"), claudeModel: .haiku, session: transport)).forOneRecording()
-        FeedbackServiceSetting.shared.current = .openAI
-        let fixed = try await fixer.fix("How we can avoid it?", after: "It is slow.", apiKey: "fixture-claude")
-        try unitEqual(fixed, "How can we avoid it?")
-        try unitEqual(fixture.requests.map { $0.0.url?.path }, ["/v1/messages"])
-        let sent = try JSONSerialization.jsonObject(with: fixture.requests[0].1) as! [String: Any]
-        try unitEqual(sent["model"] as? String, "claude-haiku-5-5")
-        try unitExpect(sent["fallbacks"] == nil)
-        try unitEqual((sent["system"] as! [[String: Any]])[0]["text"] as? String, SentenceFixClient.instructions)
-        let message = (sent["messages"] as! [[String: Any]])[0]["content"] as! String
-        try unitEqual(try JSONSerialization.jsonObject(with: Data(message.utf8)) as? [String: String],
-                      ["before": "It is slow.", "sentence": "How we can avoid it?"])
         // Haiku 5.5 has no server-side fallback, so neither the field nor its beta is sent.
         let chat = try RetryClient.requestBody(first: "a", fixes: [FeedbackChecks.lesson], second: "b")
         let haiku = try JSONSerialization.jsonObject(with: FeedbackClient.anthropicBody(fromChat: chat, model: .haiku)) as! [String: Any]

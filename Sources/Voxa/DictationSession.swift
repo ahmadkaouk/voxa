@@ -48,8 +48,6 @@ struct DictationSettings: Equatable {
     var englishFeedbackEnabled = false
     var automaticContextEnabled = false
     var contextExcludedBundleIDs: Set<String> = []
-    /// Fix mistakes while speaking. Needs a live model.
-    var fixesMistakes = false
 
     var isValid: Bool { maxRecordingSeconds.isFinite && (1...3600).contains(maxRecordingSeconds) }
 }
@@ -117,11 +115,6 @@ final class DictationSession: ObservableObject {
     private let recorder: any DictationRecording
     private let transcriber: any DictationTranscribing
     private let liveTranscriber: any LiveTranscriptionStarting
-    private let fixer: any SentenceFixing
-    /// How long a finished recording waits for the last fixes before it is pasted as heard.
-    private let fixLimit: TimeInterval
-    private var recordingFixer: (any SentenceFixing)?
-    private var corrections: SentenceCorrections?
     private let output: any DictationOutputting
     private let clock: DictationClock
     private let timingLog: DictationTimingLog?
@@ -137,8 +130,6 @@ final class DictationSession: ObservableObject {
          recorder: any DictationRecording = AudioRecorder(),
          transcriber: any DictationTranscribing = TranscriptionClient(),
          liveTranscriber: any LiveTranscriptionStarting = MistralLiveTranscriber(),
-         fixer: any SentenceFixing = SentenceFixClient(client: FeedbackClient(claudeModel: .haiku)),
-         fixLimit: TimeInterval = 2,
          output: any DictationOutputting = TranscriptOutput(),
          clock: DictationClock? = nil,
          timingLog: DictationTimingLog? = nil,
@@ -147,8 +138,6 @@ final class DictationSession: ObservableObject {
         self.recorder = recorder
         self.transcriber = transcriber
         self.liveTranscriber = liveTranscriber
-        self.fixer = fixer
-        self.fixLimit = fixLimit
         self.output = output
         self.clock = clock ?? DictationClock()
         self.timingLog = timingLog
@@ -170,7 +159,7 @@ final class DictationSession: ObservableObject {
 
     /// Enter starting before permission/credential work, so stop requests cannot be lost.
     /// `output` overrides where this one recording goes; practice recordings pass `.none`, which
-    /// also skips nearby-text capture and fixes.
+    /// also skips nearby-text capture.
     @discardableResult
     func start(origin: RecordingOrigin = .manual, output: OutputModeOption? = nil,
                prepare: @escaping @MainActor () async throws -> DictationKeys) -> UUID? {
@@ -186,11 +175,8 @@ final class DictationSession: ObservableObject {
         if let output {
             snapshot.outputMode = output
             snapshot.automaticContextEnabled = false
-            snapshot.fixesMistakes = false // Practice is about what the speaker really said.
         }
         let context = DictationContext(id: id, origin: origin, settings: snapshot)
-        // Chosen together with the key that `prepare` loads.
-        recordingFixer = snapshot.fixesMistakes && snapshot.model.isLive ? fixer.forOneRecording() : nil
         clearTextContext()
         if snapshot.englishFeedbackEnabled && snapshot.automaticContextEnabled,
            let capture = textContext.start(excluding: snapshot.contextExcludedBundleIDs) {
@@ -301,40 +287,9 @@ final class DictationSession: ObservableObject {
     private func receive(_ update: LiveTranscriptionUpdate, for context: DictationContext) {
         guard !shuttingDown, state.context?.id == context.id, live.phase == .listening else { return }
         switch update {
-        case .text(let text):
-            live.text = text
-            corrections?.hear(text)
-            showFixes()
+        case .text(let text): live.text = text
         case .lost: live.phase = .lost
         }
-    }
-
-    private func startFixing(_ context: DictationContext, apiKey: String?) {
-        guard let recordingFixer else { return }
-        corrections = SentenceCorrections(fixer: recordingFixer, apiKey: apiKey ?? "", now: clock.now) { [weak self] in
-            guard let self, !self.shuttingDown, self.state.context?.id == context.id else { return }
-            self.showFixes()
-        }
-    }
-
-    private func showFixes() {
-        guard let corrections, live.phase != .off else { return }
-        var next = live
-        next.fixes = corrections.fixes(in: live.text)
-        next.fixesFailing = corrections.isFailing
-        if next != live { live = next }
-    }
-
-    /// The transcript to paste. Feedback still gets what the speaker really said.
-    private func fixed(_ said: String, timing: DictationTiming?) async -> String {
-        guard let corrections else { return said }
-        // The final transcript can differ slightly from the words shown so far.
-        live.text = said
-        let text = await corrections.finish(said, within: fixLimit)
-        timing?.mark(.fixesFinished)
-        timing?.fixes = corrections.report
-        if live.phase != .off { showFixes() }
-        return text
     }
 
     /// A live transcript is already nearly complete here. If its connection failed, the finished
@@ -386,12 +341,9 @@ final class DictationSession: ObservableObject {
                      prepare: @MainActor () async throws -> DictationKeys) async {
         var captureReleased = false
         var liveTranscription: (any LiveTranscribing)?
-        var fixing: SentenceCorrections?
         var timingOutcome = DictationTiming.Outcome.cancelled
         defer {
             liveTranscription?.cancel()
-            // A newer recording may already have its own fixes.
-            if let used = fixing { used.cancel(); if corrections === used { corrections = nil } }
             if contextCapture?.id == context.id { clearTextContext() }
             if let report = timing?.report(outcome: timingOutcome) { timingLog?.append(report) }
         }
@@ -408,9 +360,6 @@ final class DictationSession: ObservableObject {
                 throw TranscriptionError.authentication
             }
             // Connecting starts alongside the microphone; speech is queued until both are ready.
-            corrections = nil
-            startFixing(context, apiKey: keys.feedback)
-            fixing = corrections
             let live = startLiveTranscription(context, apiKey: apiKey)
             liveTranscription = live
             let onAudio: (@Sendable (Data) -> Void)? = live.map { live in { @Sendable pcm in live.append(pcm) } }
@@ -445,10 +394,8 @@ final class DictationSession: ObservableObject {
             }
             try ensureCurrent(context)
             guard case .transcribing = state else { throw CancellationError() }
-            let said = response.trimmingCharacters(in: .whitespacesAndNewlines)
-            guard !said.isEmpty else { throw TranscriptionError.emptyTranscript }
-            let text = await fixed(said, timing: timing)
-            try ensureCurrent(context)
+            let text = response.trimmingCharacters(in: .whitespacesAndNewlines)
+            guard !text.isEmpty else { throw TranscriptionError.emptyTranscript }
             // Release the recorder's cached WAV before delivery can make capture available again.
             await recorder.cancel(id: context.id)
             captureReleased = true
@@ -459,7 +406,7 @@ final class DictationSession: ObservableObject {
                 let captured = contextCapture?.id == context.id ? contextCapture?.capture.take() : nil
                 clearTextContext()
                 // An empty key reports "add an OpenAI key" in the feedback status, not a dictation failure.
-                onFeedbackTranscript?(context.id, said, keys.feedback ?? "", captured)
+                onFeedbackTranscript?(context.id, text, keys.feedback ?? "", captured)
             }
             timing?.mark(.deliveryStarted)
             let submitTo = submitTarget
@@ -496,11 +443,7 @@ struct LiveWords: Equatable {
     enum Phase { case off, listening, lost }
     /// `.off` when the model transcribes only after the recording ends.
     var phase = Phase.off
-    /// As heard.
     var text = ""
-    /// Fixed sentences, by their position in `text`.
-    var fixes: [Int: String] = [:]
-    var fixesFailing = false
 }
 
 private struct CaptureFailure: LocalizedError {

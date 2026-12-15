@@ -51,7 +51,6 @@ final class AppController: ObservableObject {
         session = DictationSession(recorder: recorder,
                                    transcriber: TranscriptionClient.configured(),
                                    liveTranscriber: MistralLiveTranscriber.configured(),
-                                   fixer: SentenceFixClient.configured(),
                                    timingLog: DictationTimingLog.configured())
         practice = PracticeSession(recorder: recorder)
         store = PreferencesStore()
@@ -416,12 +415,6 @@ final class AppController: ObservableObject {
     func setMaxRecordingSeconds(_ value: UInt64) { update(duringDictation: true) { $0.maxRecordingSeconds = value } }
     func setEnglishFeedbackEnabled(_ value: Bool) { update(duringDictation: true) { $0.englishFeedbackEnabled = value } }
     func setAutomaticContextEnabled(_ value: Bool) { update(duringDictation: true) { $0.automaticContextEnabled = value } }
-    func setFixMistakesEnabled(_ value: Bool) { update(duringDictation: true) { $0.fixMistakesEnabled = value } }
-    /// What is missing before mistakes can be fixed while speaking, or nil.
-    var fixMistakesRequirement: String? {
-        if !model.isLive { return "needs a live model" }
-        return isKeySet(feedbackService.keyProvider) ? nil : "needs your \(feedbackService.keyProvider.name) key"
-    }
     func excludeContextApp(_ app: ContextExcludedApp) {
         update(duringDictation: true) {
             if !$0.contextExcludedApps.contains(where: { $0.bundleID == app.bundleID }) { $0.contextExcludedApps.append(app) }
