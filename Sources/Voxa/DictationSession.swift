@@ -3,7 +3,8 @@ import Foundation
 
 // Small test boundaries for the three concrete components.
 protocol DictationRecording: Sendable {
-    func start(id: UUID, limit: TimeInterval) async throws
+    /// `onAudio` receives the recording as 16 kHz mono PCM16 while it is captured.
+    func start(id: UUID, limit: TimeInterval, onAudio: (@Sendable (Data) -> Void)?) async throws
     func stop(id: UUID) async throws -> Data
     func cancel(id: UUID) async
     func snapshot() async -> AudioRecorderSnapshot
@@ -104,6 +105,8 @@ final class DictationSession: ObservableObject {
     @Published private(set) var level = 0.0
     @Published private(set) var lastTranscript: String?
     @Published private(set) var lastOutcome: TranscriptOutputOutcome?
+    /// What a live model has heard so far in this recording. Cleared when the recording is over.
+    @Published private(set) var live = LiveWords()
 
     // Observers enqueue independent work; neither callback is awaited by dictation.
     var onFeedbackTranscript: ((UUID, String, String, FeedbackTextContext?) -> Void)?
@@ -111,6 +114,7 @@ final class DictationSession: ObservableObject {
 
     private let recorder: any DictationRecording
     private let transcriber: any DictationTranscribing
+    private let liveTranscriber: any LiveTranscriptionStarting
     private let output: any DictationOutputting
     private let clock: DictationClock
     private let timingLog: DictationTimingLog?
@@ -125,6 +129,7 @@ final class DictationSession: ObservableObject {
     init(settings: DictationSettings = DictationSettings(),
          recorder: any DictationRecording = AudioRecorder(),
          transcriber: any DictationTranscribing = TranscriptionClient(),
+         liveTranscriber: any LiveTranscriptionStarting = MistralLiveTranscriber(),
          output: any DictationOutputting = TranscriptOutput(),
          clock: DictationClock? = nil,
          timingLog: DictationTimingLog? = nil,
@@ -132,6 +137,7 @@ final class DictationSession: ObservableObject {
         self.settings = settings
         self.recorder = recorder
         self.transcriber = transcriber
+        self.liveTranscriber = liveTranscriber
         self.output = output
         self.clock = clock ?? DictationClock()
         self.timingLog = timingLog
@@ -179,6 +185,7 @@ final class DictationSession: ObservableObject {
         let timing = timingLog.map { _ in DictationTiming(id: id, now: clock.now) }
         currentTiming = timing
         level = 0
+        live = LiveWords()
         state = .starting(context, requested: nil)
         workflow = Task { await self.run(context, timing: timing, prepare: prepare) }
         return id
@@ -253,6 +260,7 @@ final class DictationSession: ObservableObject {
         workflow = nil
         currentTiming = nil
         level = 0
+        live = LiveWords()
     }
 
     private func ensureCurrent(_ context: DictationContext) throws {
@@ -263,6 +271,38 @@ final class DictationSession: ObservableObject {
     private func clearTextContext() {
         contextCapture?.capture.cancel()
         contextCapture = nil
+    }
+
+    private func startLiveTranscription(_ context: DictationContext, apiKey: String) -> (any LiveTranscribing)? {
+        guard context.settings.model.isLive else { return nil }
+        live = LiveWords(phase: .listening)
+        return liveTranscriber.start(model: context.settings.model, apiKey: apiKey) { [weak self] update in
+            // The main queue keeps updates in order, which separate tasks would not promise.
+            DispatchQueue.main.async {
+                MainActor.assumeIsolated { self?.receive(update, for: context) }
+            }
+        }
+    }
+
+    private func receive(_ update: LiveTranscriptionUpdate, for context: DictationContext) {
+        guard !shuttingDown, state.context?.id == context.id, live.phase == .listening else { return }
+        switch update {
+        case .text(let text): live.text = text
+        case .lost: live.phase = .lost
+        }
+    }
+
+    /// A live transcript is already nearly complete here. If its connection failed, the finished
+    /// recording is uploaded instead, so a dropped connection never costs the speaker their words.
+    private func transcript(of audio: Data, live: (any LiveTranscribing)?, context: DictationContext,
+                            apiKey: String, timing: DictationTiming?) async throws -> String {
+        if let live {
+            do { return try await live.finish() }
+            catch TranscriptionError.emptyTranscript { throw TranscriptionError.emptyTranscript }
+            catch { try ensureCurrent(context) }
+        }
+        return try await transcriber.transcribe(audio, model: context.settings.model.uploadModel, apiKey: apiKey,
+                                                timing: timing?.transcription)
     }
 
     private func waitForRecordingToFinish(_ context: DictationContext) async throws {
@@ -300,8 +340,10 @@ final class DictationSession: ObservableObject {
     private func run(_ context: DictationContext, timing: DictationTiming?,
                      prepare: @MainActor () async throws -> DictationKeys) async {
         var captureReleased = false
+        var liveTranscription: (any LiveTranscribing)?
         var timingOutcome = DictationTiming.Outcome.cancelled
         defer {
+            liveTranscription?.cancel()
             if contextCapture?.id == context.id { clearTextContext() }
             if let report = timing?.report(outcome: timingOutcome) { timingLog?.append(report) }
         }
@@ -317,7 +359,12 @@ final class DictationSession: ObservableObject {
             guard !apiKey.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty else {
                 throw TranscriptionError.authentication
             }
-            try await recorder.start(id: context.id, limit: context.settings.maxRecordingSeconds)
+            // Connecting starts alongside the microphone; speech is queued until both are ready.
+            let live = startLiveTranscription(context, apiKey: apiKey)
+            liveTranscription = live
+            let onAudio: (@Sendable (Data) -> Void)? = live.map { live in { @Sendable pcm in live.append(pcm) } }
+            try await recorder.start(id: context.id, limit: context.settings.maxRecordingSeconds,
+                                     onAudio: onAudio)
             try ensureCurrent(context)
             switch state {
             case .starting(_, .cancel): state = .finishing(context, discard: true)
@@ -343,8 +390,7 @@ final class DictationSession: ObservableObject {
             do {
                 timing?.mark(.transcriptionStarted)
                 defer { timing?.mark(.transcriptionFinished) }
-                response = try await transcriber.transcribe(audio, model: context.settings.model, apiKey: apiKey,
-                                                           timing: timing?.transcription)
+                response = try await transcript(of: audio, live: live, context: context, apiKey: apiKey, timing: timing)
             }
             try ensureCurrent(context)
             guard case .transcribing = state else { throw CancellationError() }
@@ -377,6 +423,7 @@ final class DictationSession: ObservableObject {
             // release its recorder; shutdown still waits for all queued output through drain().
             guard !shuttingDown, state.context?.id == context.id else { return }
             lastOutcome = outcome
+            self.live = LiveWords()
             state = outcome.isFailure ? .failed(id: context.id, message: outcome.message) : .idle
         } catch {
             let cancelledTask = error is CancellationError
@@ -385,9 +432,18 @@ final class DictationSession: ObservableObject {
             if !captureReleased { await recorder.cancel(id: context.id) }
             guard !shuttingDown, state.context?.id == context.id else { return }
             level = 0
+            self.live = LiveWords()
             state = (state.isDiscarding || cancelledTask) ? .idle : .failed(id: context.id, message: error.localizedDescription)
         }
     }
+}
+
+/// The words a live model has written for the current recording.
+struct LiveWords: Equatable {
+    enum Phase { case off, listening, lost }
+    /// `.off` when the model transcribes only after the recording ends.
+    var phase = Phase.off
+    var text = ""
 }
 
 private struct CaptureFailure: LocalizedError {

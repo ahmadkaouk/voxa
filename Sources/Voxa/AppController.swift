@@ -50,6 +50,7 @@ final class AppController: ObservableObject {
         let recorder = AudioRecorder()
         session = DictationSession(recorder: recorder,
                                    transcriber: TranscriptionClient.configured(),
+                                   liveTranscriber: MistralLiveTranscriber.configured(),
                                    timingLog: DictationTimingLog.configured())
         practice = PracticeSession(recorder: recorder)
         store = PreferencesStore()

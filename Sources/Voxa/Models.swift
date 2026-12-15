@@ -88,6 +88,7 @@ enum ModelOption: String, CaseIterable, Identifiable, Sendable {
     case gptTranscribe = "gpt-transcribe"
     case gpt4oMiniTranscribe = "gpt-4o-mini-transcribe"
     case voxtralSmallTranscribe = "voxtral-small-transcribe-3-0"
+    case voxtralRealtime = "voxtral-mini-transcribe-realtime-3"
 
     var id: String { rawValue }
 
@@ -99,13 +100,22 @@ enum ModelOption: String, CaseIterable, Identifiable, Sendable {
             return "GPT-4o Mini Transcribe"
         case .voxtralSmallTranscribe:
             return "Voxtral Small Transcribe 3 (Mistral)"
+        case .voxtralRealtime:
+            return "Voxtral Mini Realtime 3 (Mistral, live)"
         }
     }
+
+    /// Transcribes while the speaker talks, instead of after the recording ends.
+    var isLive: Bool { self == .voxtralRealtime }
+
+    /// The model that takes a finished recording: for a live model, the one that steps in when the
+    /// live connection fails, and the one that hears spoken practice answers.
+    var uploadModel: ModelOption { self == .voxtralRealtime ? .voxtralSmallTranscribe : self }
 
     var provider: TranscriptionProvider {
         switch self {
         case .gptTranscribe, .gpt4oMiniTranscribe: return .openAI
-        case .voxtralSmallTranscribe: return .mistral
+        case .voxtralSmallTranscribe, .voxtralRealtime: return .mistral
         }
     }
 

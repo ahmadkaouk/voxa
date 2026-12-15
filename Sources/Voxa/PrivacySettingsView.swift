@@ -5,7 +5,7 @@ import UniformTypeIdentifiers
 /// Settings that need more room than the menu bar's quick controls.
 struct PrivacySettingsView: View {
     let excludedApps: [ContextExcludedApp]
-    var transcriptionProvider: TranscriptionProvider = .openAI
+    var transcriptionModel: ModelOption = .gptTranscribe
     var feedbackService: FeedbackService = .openAI
     var canEdit = true
     var onExclude: (ContextExcludedApp) -> Void
@@ -43,7 +43,9 @@ struct PrivacySettingsView: View {
             .disabled(!canEdit)
 
             SettingsCard(title: "Data and privacy") {
-                detail("Sent to \(transcriptionProvider.name)", "Audio for transcription. Nothing else.", divider: false)
+                detail("Sent to \(transcriptionModel.provider.name)", transcriptionModel.isLive
+                    ? "Audio for transcription, while you speak. If the live connection drops, the recording is sent again when you stop. Nothing else."
+                    : "Audio for transcription. Nothing else.", divider: false)
                 detail("Sent to \(feedbackService.keyProvider.name)", "With English feedback on: your dictation and optional nearby text, for your review. No screenshots. Coaching uses additional API requests.")
                 detail("Say it again", "Both attempts and the fixes are sent to compare them. Nothing is pasted or saved.")
                 detail("Practice", "The habit, its short examples and your answer are sent for checking. Spoken answers also use transcription.")

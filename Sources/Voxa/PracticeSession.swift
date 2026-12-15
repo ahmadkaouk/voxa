@@ -276,7 +276,7 @@ final class PracticeSession: ObservableObject {
                 try self.ensureCurrent(token)
                 // A stop during a permission prompt must not start a recording afterwards.
                 if self.stopRequested { throw CancellationError() }
-                try await self.recorder.start(id: id, limit: TimeInterval(Self.answerLimit))
+                try await self.recorder.start(id: id, limit: TimeInterval(Self.answerLimit), onAudio: nil)
                 try self.ensureCurrent(token)
                 self.phase = self.stopRequested ? .finishing : .recording
                 let started = self.clock.now()

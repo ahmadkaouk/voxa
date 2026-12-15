@@ -31,7 +31,7 @@ private enum NativePipelineChecksRunner {
         // A real main run loop is needed for the isolated pasteboard's lazy data provider.
         Task { @MainActor in
             do {
-                let checks = DictationSessionChecks.all + TranscriptionClientChecks.all + AsyncTranscriptOutputChecks.all + NativeSetupChecks.all + FeedbackChecks.all + CoachChecks.all + TextContextChecks.all
+                let checks = DictationSessionChecks.all + LiveTranscriptionChecks.all + TranscriptionClientChecks.all + AsyncTranscriptOutputChecks.all + NativeSetupChecks.all + FeedbackChecks.all + CoachChecks.all + TextContextChecks.all
                 for (name, check) in checks { try await check(); print("PASS: \(name)") }
                 let presentationChecks = IslandPresentationChecks.all
                 for (name, check) in presentationChecks { try check(); print("PASS: \(name)") }

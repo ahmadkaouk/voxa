@@ -256,7 +256,7 @@ struct VoxaSettingsView: View {
                 canSubmit: controller.outputMode == .clipboardAutopaste)
         case .privacy:
             PrivacySettingsView(excludedApps: controller.preferences.contextExcludedApps,
-                transcriptionProvider: controller.model.provider, feedbackService: controller.feedbackService,
+                transcriptionModel: controller.model, feedbackService: controller.feedbackService,
                 canEdit: controller.canEditDictationSettings,
                 onExclude: controller.excludeContextApp, onAllow: controller.allowContextApp)
         case .apiKey:

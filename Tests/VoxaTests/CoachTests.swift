@@ -14,7 +14,7 @@ private final class PracticeRecorderFixture: DictationRecording {
     var limit: TimeInterval?
     var failed = false
     var startGate: PipelineGate?
-    func start(id: UUID, limit: TimeInterval) async throws {
+    func start(id: UUID, limit: TimeInterval, onAudio: (@Sendable (Data) -> Void)?) async throws {
         starts += 1; self.limit = limit
         current = AudioRecorderSnapshot(id: id, phase: .starting)
         await startGate?.wait()

@@ -18,8 +18,10 @@ final class SessionRecorderFixture: DictationRecording {
     var stopError: Error?
     var stopWasCancelled = false
     var current = AudioRecorderSnapshot()
-    func start(id: UUID, limit: TimeInterval) async throws {
+    var onAudio: (@Sendable (Data) -> Void)?
+    func start(id: UUID, limit: TimeInterval, onAudio: (@Sendable (Data) -> Void)?) async throws {
         starts.append(id); limits.append(limit)
+        self.onAudio = onAudio
         current = AudioRecorderSnapshot(id: id, phase: .starting)
         await startGate?.wait()
         if let startError { throw startError }
@@ -110,6 +112,7 @@ final class SessionFixture {
     let recorder = SessionRecorderFixture()
     let transcriber = SessionTranscriberFixture()
     let output = SessionOutputFixture()
+    let live = SessionLiveFixture()
     var timingLog: DictationTimingLog?
     var textContext: (any TextContextCapturing)?
     var time = 0.0
@@ -117,7 +120,7 @@ final class SessionFixture {
         try await Task.sleep(nanoseconds: 1_000_000)
     }
     lazy var session = DictationSession(settings: .init(outputMode: .clipboardOnly, maxRecordingSeconds: 10),
-                                       recorder: recorder, transcriber: transcriber, output: output,
+                                       recorder: recorder, transcriber: transcriber, liveTranscriber: live, output: output,
                                        clock: DictationClock(now: { [unowned self] in self.time }, pause: { [unowned self] seconds in
         try await self.pause(seconds)
     }), timingLog: timingLog, textContext: textContext)

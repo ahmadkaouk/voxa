@@ -63,10 +63,11 @@ struct TranscriptionClient: Sendable {
     static func usesDefaultEndpoints(environment: [String: String] = ProcessInfo.processInfo.environment) -> Bool {
         configuredEndpoint(environment: environment) == defaultEndpoint
             && configuredMistralEndpoint(environment: environment) == defaultMistralEndpoint
+            && MistralLiveTranscriber.configuredEndpoint(environment: environment) == MistralLiveTranscriber.defaultEndpoint
     }
 
     /// nil when unset; an unparsable value stays invalid rather than falling back to a real service.
-    private static func override(_ raw: String?) -> URL?? {
+    static func override(_ raw: String?) -> URL?? {
         guard let raw = raw?.trimmingCharacters(in: .whitespacesAndNewlines), !raw.isEmpty else { return nil }
         return .some(URL(string: raw))
     }
@@ -86,6 +87,7 @@ struct TranscriptionClient: Sendable {
                     timing: TranscriptionTiming? = nil) async throws -> String {
         try Task.checkCancellation()
         guard !audio.isEmpty else { throw TranscriptionError.invalidAudio }
+        let model = model.uploadModel
         let key = apiKey.trimmingCharacters(in: .whitespacesAndNewlines)
         guard !key.isEmpty, !key.utf8.contains(13), !key.utf8.contains(10) else { throw TranscriptionError.authentication }
         let target = model.provider == .mistral ? mistralEndpoint : endpoint

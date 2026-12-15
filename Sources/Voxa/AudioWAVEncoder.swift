@@ -11,6 +11,7 @@ final class AudioWAVEncoder {
     private let output: AVAudioPCMBuffer
     private let converter: AVAudioConverter
     private var pcm = Data()
+    private var streamedBytes = 0
     private(set) var inputFrames = 0
     private(set) var level = 0.0
 
@@ -75,6 +76,12 @@ final class AudioWAVEncoder {
         mono.frameLength = AVAudioFrameCount(count)
         inputFrames += count
         try convert(input: mono, ending: false)
+    }
+
+    /// The 16 kHz mono PCM converted since the last call, for a live transcription.
+    func takeNewPCM() -> Data {
+        defer { streamedBytes = pcm.count }
+        return pcm.subdata(in: streamedBytes..<pcm.count)
     }
 
     func finish() throws -> Data {

@@ -15,7 +15,7 @@ private struct PreviewRetry: RetryChecking {
 }
 
 private actor PreviewRecorder: DictationRecording {
-    func start(id: UUID, limit: TimeInterval) async throws {}
+    func start(id: UUID, limit: TimeInterval, onAudio: (@Sendable (Data) -> Void)?) async throws {}
     func stop(id: UUID) async throws -> Data { Data() }
     func cancel(id: UUID) async {}
     func snapshot() async -> AudioRecorderSnapshot { AudioRecorderSnapshot() }

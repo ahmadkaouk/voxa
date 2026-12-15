@@ -294,6 +294,37 @@ enum AudioRecorderChecks {
         try unitEqual(device.stopCount, 12)
     }
 
+    static func liveAudioMatchesTheRecording() async throws {
+        final class Sink: @unchecked Sendable {
+            private let lock = NSLock()
+            private var chunks: [Data] = []
+            var all: [Data] { lock.withLock { chunks } }
+            func add(_ data: Data) { lock.withLock { chunks.append(data) } }
+        }
+        let device = FixtureCaptureDevice(), sink = Sink()
+        let recorder = AudioRecorder(makeDevice: { device })
+        let id = UUID()
+        try await recorder.start(id: id, limit: 1, onAudio: { sink.add($0) })
+        // Audio arrives while recording, not only at the end.
+        try unitExpect(!sink.all.isEmpty)
+        device.send(); device.send()
+        let recording = try await recorder.stop(id: id)
+        // Including the resampler's tail, the pieces are exactly the recording without its header.
+        try unitEqual(sink.all.reduce(Data(), +), recording.dropFirst(44))
+        let count = sink.all.count
+        device.send()
+        _ = try await recorder.stop(id: id)
+        try unitEqual(sink.all.count, count)
+        // A cancelled recording stops passing audio on.
+        let cancelled = Sink(), next = UUID()
+        try await recorder.start(id: next, limit: 1, onAudio: { cancelled.add($0) })
+        await recorder.cancel(id: next)
+        let before = cancelled.all.count
+        device.send()
+        _ = await recorder.snapshot()
+        try unitEqual(cancelled.all.count, before)
+    }
+
     static func cancelStartupAndLateCallbacks() async throws {
         let oldDevice = FixtureCaptureDevice()
         oldDevice.sendsFirstBuffer = false
@@ -484,6 +515,7 @@ enum AudioRecorderChecks {
         ("recorder: bounded duration and invalid input", limitsAndInvalidInput),
         ("recorder: bounded handoff, copied samples and overrun", boundedInbox),
         ("recorder: rapid stop, repeated stop and restart", stopAndRestart),
+        ("recorder: live audio is exactly the recording, in order", liveAudioMatchesTheRecording),
         ("recorder: startup cancellation and stale callbacks", cancelStartupAndLateCallbacks),
         ("recorder: stop during startup", stopDuringStartup),
         ("recorder: denied/absent microphone and startup cleanup", unavailableAndStartupFailure),
@@ -519,6 +551,7 @@ final class AudioRecorderTests: XCTestCase {
     func testLimitsAndInvalidInput() async throws { try await AudioRecorderChecks.limitsAndInvalidInput() }
     func testBoundedInbox() async throws { try await AudioRecorderChecks.boundedInbox() }
     func testStopAndRestart() async throws { try await AudioRecorderChecks.stopAndRestart() }
+    func testLiveAudioMatchesTheRecording() async throws { try await AudioRecorderChecks.liveAudioMatchesTheRecording() }
     func testCancelStartupAndLateCallbacks() async throws { try await AudioRecorderChecks.cancelStartupAndLateCallbacks() }
     func testStopDuringStartup() async throws { try await AudioRecorderChecks.stopDuringStartup() }
     func testUnavailableAndStartupFailure() async throws { try await AudioRecorderChecks.unavailableAndStartupFailure() }

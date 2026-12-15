@@ -43,6 +43,7 @@ final class AudioRecorder: @unchecked Sendable {
         let signal: DispatchSourceUserDataOr
         let timer: DispatchSourceTimer
         let startupRecoveryCount: Int
+        let onAudio: (@Sendable (Data) -> Void)?
         var lastBufferAt: TimeInterval
         var start: CheckedContinuation<Void, Error>?
 
@@ -50,7 +51,7 @@ final class AudioRecorder: @unchecked Sendable {
              inbox: AudioCaptureInbox,
              signal: DispatchSourceUserDataOr, timer: DispatchSourceTimer,
              requestedAt: TimeInterval, startupRecoveryCount: Int,
-             start: CheckedContinuation<Void, Error>) {
+             onAudio: (@Sendable (Data) -> Void)?, start: CheckedContinuation<Void, Error>) {
             self.id = id
             self.device = device
             self.encoder = encoder
@@ -59,6 +60,7 @@ final class AudioRecorder: @unchecked Sendable {
             self.signal = signal
             self.timer = timer
             self.startupRecoveryCount = startupRecoveryCount
+            self.onAudio = onAudio
             lastBufferAt = requestedAt
             self.start = start
         }
@@ -68,6 +70,12 @@ final class AudioRecorder: @unchecked Sendable {
             device.stop()
             signal.cancel()
             timer.cancel()
+        }
+
+        func sendNewAudio() {
+            guard let onAudio else { return }
+            let pcm = encoder.takeNewPCM()
+            if !pcm.isEmpty { onAudio(pcm) }
         }
     }
 
@@ -89,7 +97,9 @@ final class AudioRecorder: @unchecked Sendable {
 
     /// Resolves only after the first real audio buffer, or after startup failure has cleaned up.
     /// Cancellation is explicit via cancel(id:); cancelling an awaiting Task alone does not stop capture.
-    func start(id: UUID, limit: TimeInterval) async throws {
+    /// `onAudio` receives the recording as 16 kHz mono PCM16 while it is captured, in order, on the
+    /// worker. Everything has been passed on by the time stop(id:) returns.
+    func start(id: UUID, limit: TimeInterval, onAudio: (@Sendable (Data) -> Void)? = nil) async throws {
         let requestedAt = ProcessInfo.processInfo.systemUptime
         try await withCheckedThrowingContinuation { (continuation: CheckedContinuation<Void, Error>) in
             worker.async { [self] in
@@ -99,7 +109,7 @@ final class AudioRecorder: @unchecked Sendable {
                 do {
                     guard limit.isFinite, (1...3600).contains(limit) else { throw AudioRecorderError.invalidLimit }
                     try self.beginCapture(id: id, limit: limit, requestedAt: requestedAt,
-                                          startupRecoveryCount: 0, continuation: continuation)
+                                          startupRecoveryCount: 0, onAudio: onAudio, continuation: continuation)
                 } catch {
                     self.failStart(id: id, continuation: continuation, error: error)
                 }
@@ -108,7 +118,7 @@ final class AudioRecorder: @unchecked Sendable {
     }
 
     private func beginCapture(id: UUID, limit: TimeInterval, requestedAt: TimeInterval,
-                              startupRecoveryCount: Int,
+                              startupRecoveryCount: Int, onAudio: (@Sendable (Data) -> Void)?,
                               continuation: CheckedContinuation<Void, Error>) throws {
         let device = try makeDevice()
         let encoder = try AudioWAVEncoder(format: device.format, limit: limit)
@@ -117,7 +127,7 @@ final class AudioRecorder: @unchecked Sendable {
         let timer = DispatchSource.makeTimerSource(queue: worker)
         let capture = Capture(id: id, device: device, encoder: encoder, limit: limit, inbox: inbox,
                               signal: signal, timer: timer, requestedAt: requestedAt,
-                              startupRecoveryCount: startupRecoveryCount, start: continuation)
+                              startupRecoveryCount: startupRecoveryCount, onAudio: onAudio, start: continuation)
         self.capture = capture
         signal.setEventHandler { [weak self] in self?.receive(id: id) }
         timer.setEventHandler { [weak self] in self?.checkTimeout(id: id) }
@@ -198,7 +208,7 @@ final class AudioRecorder: @unchecked Sendable {
         state = AudioRecorderSnapshot(id: id, phase: .starting)
         do {
             try beginCapture(id: id, limit: limit, requestedAt: ProcessInfo.processInfo.systemUptime,
-                             startupRecoveryCount: nextRecoveryCount, continuation: continuation)
+                             startupRecoveryCount: nextRecoveryCount, onAudio: capture.onAudio, continuation: continuation)
         } catch {
             failStart(id: id, continuation: continuation, error: error)
         }
@@ -210,6 +220,7 @@ final class AudioRecorder: @unchecked Sendable {
             guard let buffer = capture.inbox.peek() else { break }
             defer { capture.inbox.release() }
             try capture.encoder.append(buffer)
+            capture.sendNewAudio()
             capture.lastBufferAt = ProcessInfo.processInfo.systemUptime
             if let start = capture.start {
                 state.phase = .recording
@@ -236,7 +247,9 @@ final class AudioRecorder: @unchecked Sendable {
             if let failure = capture.inbox.failure { throw failure }
             // Closed inbox rejects late callbacks; preserve all buffers accepted before Stop.
             try drain(capture)
-            completed = .success(try capture.encoder.finish())
+            let recording = try capture.encoder.finish()
+            capture.sendNewAudio() // The resampler's last frames.
+            completed = .success(recording)
             state.phase = .finished
         } catch {
             completed = .failure(error)
