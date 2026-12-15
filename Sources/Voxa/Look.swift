@@ -29,7 +29,6 @@ enum Look {
 
     static let lime = Color(nsColor: rgb(0xD6F74C))
     static let onLime = Color(nsColor: rgb(0x0F0F0E))
-    static let onLimeFaint = Color(nsColor: rgb(0x4A5A12))
 
     /// The hero card stays dark in both appearances; in dark mode it lifts off the ground instead.
     static let hero = dynamic(0x0F0F0E, 0x2A2A27)
@@ -51,7 +50,6 @@ enum Look {
     /// Solid buttons and the focus pill: ink on light, near-white on dark.
     static let solid = dynamic(0x0F0F0E, 0xF4F4F1)
     static let onSolid = dynamic(0xFFFFFF, 0x0F0F0E)
-    static let onSolidFaint = dynamic(0xC9C9C4, 0x5C5C57)
     static let pill = dynamic(0x0F0F0E, 0xD6F74C)
     static let onPill = dynamic(0xD6F74C, 0x0F0F0E)
 
@@ -277,22 +275,21 @@ extension View {
 
 extension FeedbackPairText {
     /// What was said: context in grey, the wrong words struck through in red.
-    func said(onHero: Bool = false) -> AttributedString {
+    func saidStyled() -> AttributedString {
         said.reduce(into: AttributedString()) { text, run in
             var part = AttributedString(run.text)
             if run.changed {
-                let red = onHero ? Look.heroWrong : Look.wrong
-                part.foregroundColor = red
-                part.strikethroughStyle = Text.LineStyle(pattern: .solid, color: red)
+                part.foregroundColor = Look.wrong
+                part.strikethroughStyle = Text.LineStyle(pattern: .solid, color: Look.wrong)
             } else {
-                part.foregroundColor = onHero ? Look.heroFaint : Look.secondary
+                part.foregroundColor = Look.secondary
             }
             text += part
         }
     }
 
     /// The better wording, with the changed words under the highlighter.
-    func better(size: CGFloat, weight: Font.Weight = .medium, onHero: Bool = false) -> AttributedString {
+    func betterStyled(size: CGFloat, weight: Font.Weight = .medium) -> AttributedString {
         better.reduce(into: AttributedString()) { text, run in
             var part = AttributedString(run.text)
             part.font = Look.text(size, run.changed ? .semibold : weight)
@@ -300,7 +297,7 @@ extension FeedbackPairText {
                 part.foregroundColor = Look.onLime
                 part.backgroundColor = Look.lime
             } else {
-                part.foregroundColor = onHero ? Look.heroText : Look.ink
+                part.foregroundColor = Look.ink
             }
             text += part
         }

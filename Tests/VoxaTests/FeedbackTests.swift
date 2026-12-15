@@ -118,7 +118,7 @@ enum FeedbackChecks {
         try unitEqual(controller.coach.document.records[0].words, 6)
         // Habits nobody has are ignored, and one correction is not yet a habit.
         try unitExpect(controller.coach.document.records[0].clean.isEmpty)
-        try unitExpect(controller.coach.focus == nil && !controller.isFocus(taggedLesson))
+        try unitExpect(controller.coach.focus == nil && !controller.coach.isFocus(taggedLesson.habit))
         // Reviewed before it is delivered: still gated on delivery.
         fixture.gate = nil
         let second = UUID()
@@ -134,7 +134,7 @@ enum FeedbackChecks {
         try unitEqual(fixture.habits.last?.map(\.id), [habitID])
         // Corrected twice: now a habit, the focus, and marked in the review.
         try unitEqual(controller.coach.focus?.id, habitID)
-        try unitExpect(controller.isFocus(controller.fixes[0].feedback))
+        try unitExpect(controller.coach.isFocus(controller.fixes[0].feedback.habit))
         // Repeated callbacks never count a dictation twice.
         controller.deliveryFinished(id: second); controller.updateDictation(.idle)
         try unitEqual(controller.coach.document.records.count, 2)

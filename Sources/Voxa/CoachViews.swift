@@ -330,7 +330,7 @@ struct CoachWindowView: View {
             Button { expanded = open ? nil : habit.id } label: {
                 HStack(alignment: .firstTextBaseline, spacing: 10) {
                     VStack(alignment: .leading, spacing: 5) {
-                        if let pair { Text(pair.said()) }
+                        if let pair { Text(pair.saidStyled()) }
                         HStack(spacing: 8) {
                             Text(habit.title).font(Look.text(12, .semibold)).foregroundStyle(Look.ink)
                             if habit.id == focus?.id { FocusPill(text: "Focus", showsIcon: false) }
@@ -339,7 +339,7 @@ struct CoachWindowView: View {
                     .frame(maxWidth: .infinity, alignment: .leading)
                     Image(systemName: "arrow.right").font(.system(size: 11, weight: .medium))
                         .foregroundStyle(Look.faint).frame(width: 14)
-                    Group { if let pair { Text(pair.better(size: 15)) } }
+                    Group { if let pair { Text(pair.betterStyled(size: 15)) } }
                         .frame(maxWidth: .infinity, alignment: .leading)
                     VStack(alignment: .trailing, spacing: 6) {
                         DotStrip(values: strip)
@@ -372,7 +372,7 @@ struct CoachWindowView: View {
                     HStack(alignment: .firstTextBaseline, spacing: 10) {
                         Text(example.date, format: .dateTime.month(.abbreviated).day())
                             .font(Look.text(12)).foregroundStyle(Look.secondary).frame(width: 52, alignment: .leading)
-                        Text(pair.said() + AttributedString("  →  ") + pair.better(size: 13, weight: .regular))
+                        Text(pair.saidStyled() + AttributedString("  →  ") + pair.betterStyled(size: 13, weight: .regular))
                             .font(Look.text(13)).frame(maxWidth: .infinity, alignment: .leading)
                     }
                     .padding(.vertical, 6)

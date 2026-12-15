@@ -177,9 +177,6 @@ final class FeedbackController: ObservableObject {
         return strip.count > 2 ? (strip.filter { $0 }.count, strip.count) : nil
     }
 
-    /// Whether a correction belongs to the habit the speaker is working on.
-    func isFocus(_ feedback: EnglishFeedback) -> Bool { coach.isFocus(feedback.habit) }
-
     var hasReview: Bool { !findings.isEmpty || hasNaturalChanges }
 
     /// Even without mistakes, a more natural way to say it is worth showing.

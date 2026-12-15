@@ -394,6 +394,11 @@ enum DynamicIslandControllerChecks {
             try unitEqual(ids, Array(0..<ids.count))
             previous = lines
         }
+        // While a fix is read aloud, the place in the sound maps back to the word on screen.
+        let spoken = "How can we avoid"
+        for (word, start) in [(0, 0), (1, 4), (2, 8), (3, 11), (3, 99)] {
+            try unitEqual(FeedbackSpeech.word(at: start, in: spoken), word)
+        }
         let model = ActivityOverlayModel()
         for level in [0.4, 0.4, .nan, 3] { model.recordLevel(level) }
         try unitEqual(Array(model.levels.suffix(4)), [0.4, 0.4, 0, 1]) // Unchanged readings still advance.
