@@ -66,8 +66,8 @@ nearby-text switches are under **Coach**. Missing permissions have
 
 Settings contains **General** for permissions, **Shortcuts**, **Privacy**, and **API Keys**.
 The **Model** menu offers GPT-Transcribe and GPT-4o Mini Transcribe (OpenAI), and
-Voxtral Small Transcribe 3 and Voxtral Mini Realtime 3 (Mistral). Both Voxtral models use your Mistral key; English feedback
-and practice checks always use your OpenAI key.
+Voxtral Small Transcribe 3 and Voxtral Mini Realtime 3 (Mistral). Both Voxtral models use your Mistral key; English feedback,
+practice checks and sentence fixes use the service chosen in **Settings → API Keys**.
 
 **Voxtral Mini Realtime 3** is live: it receives your voice while you speak, writes the
 words in the dictation window, and is nearly finished when you stop. If its connection
@@ -75,6 +75,19 @@ fails, the window says **No live words**. Keep talking: when you stop, Voxa send
 recording to Voxtral Small Transcribe 3 instead. Spoken practice answers also use
 Voxtral Small Transcribe 3. The other models transcribe after you stop. Mistral prices the
 two models differently; check its pricing page before switching.
+
+**Fix Mistakes While I Speak** in the menu bar corrects each sentence as you finish it. It needs
+the live model and the key of your feedback service: Claude uses Haiku 5.5 for speed, OpenAI its
+feedback model. It is off until you turn it on.
+
+- It fixes grammar, misheard words, "um"s and repeated words. Your wording and order stay.
+- Changed words are marked in lime for about two seconds. The fixed text is what gets pasted.
+- When you stop, Voxa waits up to two seconds for fixes still on their way, usually only the last
+  sentence. A sentence that is late, fails, or comes back as something other than your own
+  sentence is pasted as you said it.
+- If fixes cannot be loaded, the window says **Not fixing mistakes**. Dictation goes on.
+- English feedback reviews what you really said, not the fixed text. Say it again and Speak
+  Freely are never fixed.
 
 Change shortcuts in **Settings… → Shortcuts**.
 Click the displayed key combination to record a replacement; release the keys to save.
@@ -302,7 +315,8 @@ progress and practice.
 
 Voxa records audio locally and sends the completed recording to OpenAI for
 transcription, or to Mistral when a Voxtral model is selected. With the live model, audio is
-streamed to Mistral while you speak, so a recording you cancel has already been partly sent. **Transcription requires internet access.**
+streamed to Mistral while you speak, so a recording you cancel has already been partly sent. With **Fix Mistakes While I Speak** on, each
+finished sentence and the two before it also go to your feedback service while you speak. **Transcription requires internet access.**
 
 The app holds recordings and the latest transcript in memory; it does not save
 an audio or full-transcript history to disk. Your coach's habits, their short examples and text-free progress

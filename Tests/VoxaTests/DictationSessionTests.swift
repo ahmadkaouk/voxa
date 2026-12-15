@@ -113,6 +113,8 @@ final class SessionFixture {
     let transcriber = SessionTranscriberFixture()
     let output = SessionOutputFixture()
     let live = SessionLiveFixture()
+    let fixer = SentenceFixerFixture()
+    var fixLimit: TimeInterval = 2
     var timingLog: DictationTimingLog?
     var textContext: (any TextContextCapturing)?
     var time = 0.0
@@ -120,7 +122,7 @@ final class SessionFixture {
         try await Task.sleep(nanoseconds: 1_000_000)
     }
     lazy var session = DictationSession(settings: .init(outputMode: .clipboardOnly, maxRecordingSeconds: 10),
-                                       recorder: recorder, transcriber: transcriber, liveTranscriber: live, output: output,
+                                       recorder: recorder, transcriber: transcriber, liveTranscriber: live, fixer: fixer, fixLimit: fixLimit, output: output,
                                        clock: DictationClock(now: { [unowned self] in self.time }, pause: { [unowned self] seconds in
         try await self.pause(seconds)
     }), timingLog: timingLog, textContext: textContext)

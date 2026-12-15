@@ -5,7 +5,7 @@ import Foundation
 final class DictationTiming {
     enum Event: String {
         case stopRequested, finalizationStarted, finalizationFinished
-        case transcriptionStarted, transcriptionFinished, deliveryStarted, pasteRead, outputFinished
+        case transcriptionStarted, transcriptionFinished, fixesFinished, deliveryStarted, pasteRead, outputFinished
     }
 
     enum Outcome: String, Codable { case completed, failed, cancelled }
@@ -16,12 +16,14 @@ final class DictationTiming {
         let uptime: [String: TimeInterval]
         let milliseconds: [String: Double]
         let transcription: TranscriptionTiming.Report?
+        var fixes: SentenceCorrections.Report?
     }
 
     private let id: UUID
     private let now: () -> TimeInterval
     private var events: [Event: TimeInterval] = [:]
     let transcription = TranscriptionTiming()
+    var fixes: SentenceCorrections.Report?
 
     init(id: UUID, now: @escaping () -> TimeInterval) {
         self.id = id
@@ -40,6 +42,7 @@ final class DictationTiming {
             ("audio_finalization", .finalizationStarted, .finalizationFinished),
             ("transcription_setup", .finalizationFinished, .transcriptionStarted),
             ("transcription_request", .transcriptionStarted, .transcriptionFinished),
+            ("waiting_for_fixes", .transcriptionFinished, .fixesFinished),
             ("output_setup", .transcriptionFinished, .deliveryStarted),
             ("paste_read", .deliveryStarted, .pasteRead),
             ("clipboard_cleanup", .pasteRead, .outputFinished),
@@ -54,7 +57,7 @@ final class DictationTiming {
         }
         return Report(recordingID: id, outcome: outcome,
                       uptime: Dictionary(uniqueKeysWithValues: events.map { ($0.key.rawValue, $0.value) }),
-                      milliseconds: milliseconds, transcription: transcription.report())
+                      milliseconds: milliseconds, transcription: transcription.report(), fixes: fixes)
     }
 }
 

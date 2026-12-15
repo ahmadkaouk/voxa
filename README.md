@@ -18,6 +18,9 @@ coaching helps you learn from what you say while you work.
 - **See your words as you speak.** With Mistral’s live model, the dictation window
   writes what you say while you say it, and pastes it as soon as you stop. Other
   models show your voice and write the text at the end.
+- **Fix mistakes while you speak.** Turn it on in the menu bar and each sentence is
+  corrected as you finish it. Changed words light up in the window, the fixed text is
+  pasted, and your coach still sees what you really said.
 - **Stay in your flow.** The window sits above the Dock and becomes your English
   feedback. Drag it anywhere, or shrink it to a small pill. Voxa remembers both.
 
@@ -112,7 +115,8 @@ shortcuts.
 Audio is sent to OpenAI for transcription, or to Mistral when a Voxtral model is
 selected. The live model receives it while you speak, the others after you stop. English coaching is off by default;
 when enabled, it also sends your dictated text for feedback, with additional API
-usage. Saying it again sends both attempts for comparison. Practice sends the habit,
+usage. Fixing mistakes while you speak is also off by default; when on, it sends each finished
+sentence, with the two before it, to your feedback service. Saying it again sends both attempts for comparison. Practice sends the habit,
 its short examples and your answer; spoken answers also use transcription. Nearby-text context is off by default. When
 enabled, it sends an excerpt from the active app to help feedback fit your work;
 you can exclude apps in **Settings → Privacy**.

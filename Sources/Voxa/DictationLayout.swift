@@ -62,23 +62,41 @@ enum DictationLayout: Equatable {
     }
 }
 
-/// Live words broken into lines. Words are only ever added, so a finished line never moves.
+/// Live words broken into lines. A finished line moves only when a fix changes its length.
 struct LiveLine: Equatable, Identifiable {
     struct Word: Equatable, Identifiable {
+        /// Stays the same while the words around it change.
         let id: Int
+        /// Its place among all words.
+        var index: Int
         var text: String
         /// Part of a longer run written without spaces.
         var broken = false
+        /// Just fixed, and marked for a moment.
+        var marked = false
     }
     let id: Int
     var words: [Word]
 
-    static func wrap(_ text: String, width: CGFloat, space: CGFloat, measure: (String) -> CGFloat) -> [LiveLine] {
+    /// The words to draw: each sentence as heard, or with its mistakes fixed.
+    static func words(_ live: LiveWords, marked: Set<Int> = []) -> [Word] {
+        var words: [Word] = []
+        for (position, sentence) in SpokenSentence.split(live.text).enumerated() {
+            for word in sentence.words(fixed: live.fixes[position]) {
+                words.append(Word(id: position * 1_000_000 + word.id * 100, index: 0, text: word.text,
+                                  broken: position > 0 && sentence.lead.isEmpty,
+                                  marked: word.changed && marked.contains(position)))
+            }
+        }
+        return words
+    }
+
+    static func wrap(_ words: [Word], width: CGFloat, space: CGFloat, measure: (String) -> CGFloat) -> [LiveLine] {
         var lines: [LiveLine] = []
         var used: CGFloat = 0
         var count = 0
-        func place(_ word: String, _ size: CGFloat, broken: Bool = false) {
-            let word = LiveLine.Word(id: count, text: word, broken: broken)
+        func place(_ text: String, of word: Word, _ size: CGFloat, piece: Int? = nil) {
+            let word = Word(id: word.id + (piece ?? 0), index: count, text: text, broken: word.broken || piece != nil, marked: word.marked)
             if let last = lines.indices.last, used + space + size <= width {
                 lines[last].words.append(word)
                 used += space + size
@@ -88,19 +106,19 @@ struct LiveLine: Equatable, Identifiable {
             }
             count += 1
         }
-        for word in text.split(whereSeparator: \.isWhitespace).map(String.init) {
-            let size = measure(word)
-            guard size > width else { place(word, size); continue }
+        for word in words {
+            let size = measure(word.text)
+            guard size > width else { place(word.text, of: word, size); continue }
             // Languages written without spaces, and long links, break wherever the line ends.
-            var piece = "", pieceSize: CGFloat = 0
-            for character in word {
+            var piece = "", pieceSize: CGFloat = 0, pieces = 0
+            for character in word.text {
                 let next = measure(piece + String(character))
                 if next > width, !piece.isEmpty {
-                    place(piece, pieceSize, broken: true)
-                    piece = String(character); pieceSize = measure(piece)
+                    place(piece, of: word, pieceSize, piece: pieces)
+                    piece = String(character); pieceSize = measure(piece); pieces += 1
                 } else { piece.append(character); pieceSize = next }
             }
-            if !piece.isEmpty { place(piece, pieceSize, broken: true) }
+            if !piece.isEmpty { place(piece, of: word, pieceSize, piece: pieces) }
         }
         return lines
     }

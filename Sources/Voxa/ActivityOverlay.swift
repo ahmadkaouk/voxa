@@ -42,6 +42,9 @@ final class ActivityOverlayModel: ObservableObject {
         (text as NSString).size(withAttributes: [.font: wordFont]).width
     }
     static let wordSpacing = measure(" ")
+    /// How long a fix stays marked.
+    static let markDuration: TimeInterval = 1.8
+    private var marked: [Int: UUID] = [:]
     var onStart: () -> Void = {}
     var onCancel: () -> Void = {}
     var onStop: () -> Void = {}
@@ -50,14 +53,28 @@ final class ActivityOverlayModel: ObservableObject {
 
     /// A new recording starts with an empty window.
     func beginRecording() {
-        live = LiveWords(); lines = []; levels = Self.silence
+        live = LiveWords(); lines = []; levels = Self.silence; marked = [:]
     }
 
     /// The words stay on screen until the next recording, while the window finishes and leaves.
     func updateLive(_ next: LiveWords) {
         guard next.phase != .off, next != live else { return }
+        let new = next.fixes.filter { live.fixes[$0.key] != $0.value }.keys
         live = next
-        let wrapped = LiveLine.wrap(next.text, width: DictationLayout.textWidth - DictationLayout.cursorWidth,
+        if !new.isEmpty {
+            let mark = UUID()
+            for position in new { marked[position] = mark }
+            DispatchQueue.main.asyncAfter(deadline: .now() + Self.markDuration) { [weak self] in
+                guard let self, self.marked.values.contains(mark) else { return }
+                self.marked = self.marked.filter { $0.value != mark }
+                self.wrapWords()
+            }
+        }
+        wrapWords()
+    }
+
+    private func wrapWords() {
+        let wrapped = LiveLine.wrap(LiveLine.words(live, marked: Set(marked.keys)), width: DictationLayout.textWidth - DictationLayout.cursorWidth,
                                     space: Self.wordSpacing, measure: Self.measure)
         if wrapped != lines { lines = wrapped }
     }

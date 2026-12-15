@@ -61,6 +61,10 @@ To check live transcription against Mistral itself, run
 pace, then prints the live text, an upload of the same audio, and how long each took after the
 last word. It needs no microphone or Keychain access and costs under a cent.
 
+To check sentence fixes against Claude itself, run `ANTHROPIC_API_KEY=… ./scripts/check-sentence-fixes.sh`.
+It sends sentences with known mistakes, and some that must not change or be answered, then prints each
+result, how long it took, and the tokens used. Pass your own sentences as arguments to try them. It costs under a cent.
+
 ## Packaging and signing
 
 `./scripts/package-macos.sh` creates a signed app under `dist/apps.noindex/`
@@ -128,6 +132,9 @@ acknowledges it. DNS and connection details are subsets of `pre_request`, and TL
 is included in `connect_including_tls`; do not sum these overlapping intervals.
 Unavailable measurements are omitted, including connection timings on reuse.
 
+With sentence fixes on, `waiting_for_fixes` is the extra time before pasting. `fixes` counts the sentences,
+how many changed and how many were pasted as heard, and lists how long each request took.
+
 Logs contain measurements, recording IDs and outcomes, without audio, transcripts,
 credentials, URLs or headers. File work runs after delivery. To disable logging,
 delete the override and restart Voxa:
@@ -166,7 +173,8 @@ two to four 26-point lines, a 44-point pill, the pill with its controls, the wai
 check. The view draws to that size and `DynamicIslandController` sizes the native window from it, so dictation states are never
 measured. The native window grows before the shape animates and shrinks after it, and has a 16-point clear margin for
 the shape's own shadow; saved positions refer to the shape. `LiveLine.wrap` breaks words into lines itself, so finished lines
-never move and the cursor can follow the last word. The view fades its own contents, because an animated
+move only when a fix changes their length, and the cursor can follow the last word. Words keep their identity through a fix,
+so only changed ones fade in, marked in lime for 1.8 seconds. The view fades its own contents, because an animated
 `NSWindow.alphaValue` can stay stuck when macOS skips the animation. `InactiveHover` tracks the pointer over the pill
 with an always-active tracking area, because Voxa is never the frontmost app while dictating. The chosen size is saved in `VoxaDictationSmall.v1`.
 Feedback opens directly at 840 points wide with fixes beside the natural version, or 460 points when a review has only one of the two.

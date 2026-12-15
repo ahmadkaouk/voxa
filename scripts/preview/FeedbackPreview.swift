@@ -244,6 +244,25 @@ private enum FeedbackPreview {
         try await shot("words-3-lines", model(words(22)))
         try await shot("words-long", model(said))
         try await shot("no-spaces", model("これは日本語の文章で、単語の間に空白がないので、行の終わりで折り返す必要があります。"))
+        let mistakes = "So for this problem we uses a Red is cash. How we can avoid the second loop? We check if the"
+        var fixing = LiveWords(phase: .listening, text: mistakes)
+        try await shot("fix-before", model(mistakes))
+        let fixed = model(mistakes)
+        fixing.fixes = [0: "So for this problem we use a Redis cache."]
+        fixed.updateLive(fixing)
+        try await Task.sleep(for: .seconds(ActivityOverlayModel.markDuration + 0.2))
+        fixing.fixes[1] = "How can we avoid the second loop?"
+        fixed.updateLive(fixing)
+        try await shot("fix-marked", fixed)
+        try await Task.sleep(for: .seconds(ActivityOverlayModel.markDuration + 0.2))
+        try await shot("fix-settled", fixed)
+        let phrase = model(mistakes)
+        fixing.fixes[1] = nil
+        phrase.updateLive(fixing)
+        try await shot("fix-phrase", phrase)
+        let failing = model(words(16))
+        failing.updateLive(LiveWords(phase: .listening, text: words(16), fixesFailing: true))
+        try await shot("fix-failing", failing)
         try await shot("connection-lost", model(words(16), lost: true))
         try await shot("finishing", model(said), .processing)
         try await shot("finishing-no-words", model(), .processing)

@@ -47,6 +47,7 @@ struct PrivacySettingsView: View {
                     ? "Audio for transcription, while you speak. If the live connection drops, the recording is sent again when you stop. Nothing else."
                     : "Audio for transcription. Nothing else.", divider: false)
                 detail("Sent to \(feedbackService.keyProvider.name)", "With English feedback on: your dictation and optional nearby text, for your review. No screenshots. Coaching uses additional API requests.")
+                detail("Fix mistakes while you speak", "When on: each sentence, with the two before it, is sent to \(feedbackService.keyProvider.name) as you finish it. Off until you turn it on in the menu bar.")
                 detail("Say it again", "Both attempts and the fixes are sent to compare them. Nothing is pasted or saved.")
                 detail("Practice", "The habit, its short examples and your answer are sent for checking. Spoken answers also use transcription.")
                 detail("Stored on this Mac", "Your habits with a few short corrected excerpts each, and counts for each reviewed dictation. Full dictations, captured context, second tries, practice answers and audio aren’t saved.")

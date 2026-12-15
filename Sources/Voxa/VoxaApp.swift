@@ -118,6 +118,12 @@ struct VoxaMenuView: View {
         }
         .disabled(!controller.canEditDictationSettings)
 
+        Toggle(controller.fixMistakesRequirement.map { "Fix Mistakes While I Speak (\($0))" } ?? "Fix Mistakes While I Speak",
+               isOn: Binding(get: { controller.preferences.fixMistakesEnabled && controller.fixMistakesRequirement == nil },
+                             set: { controller.setFixMistakesEnabled($0) }))
+            .disabled(!controller.canEditDictationSettings || controller.fixMistakesRequirement != nil)
+            .help("Fixes each sentence as you finish it, and pastes the fixed text. Your coach still sees what you really said. Uses additional API requests.")
+
         Divider()
         Menu {
             if let focus = controller.feedback.coach.focus { Text("Focus: \(focus.title)") }

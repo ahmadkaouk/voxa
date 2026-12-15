@@ -68,7 +68,7 @@ PLIST
       flags+=(-D VOXA_PIPELINE_TEST_RUNNER)
       files=(Sources/Voxa/Models.swift Sources/Voxa/AudioCaptureDevice.swift
         Sources/Voxa/AudioWAVEncoder.swift Sources/Voxa/AudioRecorder.swift
-        Sources/Voxa/TranscriptionClient.swift Sources/Voxa/LiveTranscription.swift Sources/Voxa/TranscriptOutput.swift
+        Sources/Voxa/TranscriptionClient.swift Sources/Voxa/LiveTranscription.swift Sources/Voxa/LiveCorrection.swift Sources/Voxa/TranscriptOutput.swift
         Sources/Voxa/ClipboardPaste.swift Sources/Voxa/DictationSession.swift
         Sources/Voxa/DictationTiming.swift Sources/Voxa/Hotkeys.swift Sources/Voxa/GlobalHotkeys.swift
         Sources/Voxa/Preferences.swift Sources/Voxa/Keychain.swift Sources/Voxa/CaptureGuard.swift
@@ -79,7 +79,7 @@ PLIST
         Sources/Voxa/Coach.swift Sources/Voxa/Retry.swift Sources/Voxa/PracticeSession.swift
         Tests/VoxaTests/NativeSetupTests.swift Tests/VoxaTests/UnitChecksSupport.swift
         Tests/VoxaTests/NativePipelineChecksSupport.swift Tests/VoxaTests/DictationSessionTests.swift
-        Tests/VoxaTests/LiveTranscriptionTests.swift
+        Tests/VoxaTests/LiveTranscriptionTests.swift Tests/VoxaTests/LiveCorrectionTests.swift
         Tests/VoxaTests/TranscriptionClientTests.swift Tests/VoxaTests/AsyncTranscriptOutputTests.swift
         Tests/VoxaTests/FeedbackTests.swift Tests/VoxaTests/IslandPresentationTests.swift Tests/VoxaTests/CoachTests.swift
         Tests/VoxaTests/TextContextTests.swift)
@@ -103,7 +103,7 @@ if [ "$SUITE" = all ]; then
     case "${test_file##*/}" in
       HotkeyOptionTests.swift|TranscriptOutputTests.swift|DictationSoundTests.swift|AudioRecorderTests.swift) ;;
       DynamicIslandControllerTests.swift) ;;
-      DictationSessionTests.swift|LiveTranscriptionTests.swift|TranscriptionClientTests.swift|AsyncTranscriptOutputTests.swift|NativeSetupTests.swift|FeedbackTests.swift|IslandPresentationTests.swift|CoachTests.swift|TextContextTests.swift) ;;
+      DictationSessionTests.swift|LiveTranscriptionTests.swift|LiveCorrectionTests.swift|TranscriptionClientTests.swift|AsyncTranscriptOutputTests.swift|NativeSetupTests.swift|FeedbackTests.swift|IslandPresentationTests.swift|CoachTests.swift|TextContextTests.swift) ;;
       *) echo "No standalone harness registered for $test_file; use XCTest or add coverage." >&2; exit 1 ;;
     esac
   done
