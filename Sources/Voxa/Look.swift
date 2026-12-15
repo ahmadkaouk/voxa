@@ -55,12 +55,12 @@ enum Look {
 
     // MARK: Type
 
-    private static let family = "Bricolage Grotesque"
+    private static let family = "Inter"
     private static let registered: Bool = {
-        var url = Bundle.main.url(forResource: "BricolageGrotesque", withExtension: "ttf", subdirectory: "Fonts")
+        var url = Bundle.main.url(forResource: "Inter", withExtension: "ttf", subdirectory: "Fonts")
         #if SWIFT_PACKAGE
         // swift run and SwiftPM tests use the generated resource bundle instead.
-        url = url ?? Bundle.module.url(forResource: "BricolageGrotesque", withExtension: "ttf", subdirectory: "Fonts")
+        url = url ?? Bundle.module.url(forResource: "Inter", withExtension: "ttf", subdirectory: "Fonts")
         #endif
         guard let url else { return false }
         CTFontManagerRegisterFontsForURL(url as CFURL, .process, nil)
@@ -73,8 +73,7 @@ enum Look {
         // Variation axes are addressed by their four-character tags.
         let axes: [NSNumber: NSNumber] = [
             0x7767_6874: NSNumber(value: Double(weight)),                   // wght
-            0x6F70_737A: NSNumber(value: Double(min(96, max(12, size)))),   // opsz
-            0x7764_7468: 100,                                               // wdth
+            0x6F70_737A: NSNumber(value: Double(min(32, max(14, size)))),   // opsz
         ]
         let descriptor = NSFontDescriptor(fontAttributes: [.family: family, .variation: axes])
         guard let font = NSFont(descriptor: descriptor, size: size) else { return .system(size: size, weight: .bold) }

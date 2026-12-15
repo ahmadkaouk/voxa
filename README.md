@@ -125,4 +125,4 @@ and text-free progress counts on your Mac.
 [Architecture](docs/architecture.md) · [MIT License](LICENSE)
 
 Bundled sounds are [CC0](Sources/Voxa/Resources/Sounds/Zen/LICENSE-AUDIO).
-The headline font, Bricolage Grotesque, is under the [SIL Open Font License](Sources/Voxa/Resources/Fonts/OFL.txt).
+The interface font, Inter, is under the [SIL Open Font License](Sources/Voxa/Resources/Fonts/OFL.txt).

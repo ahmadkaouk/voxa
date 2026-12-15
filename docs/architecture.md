@@ -228,7 +228,7 @@ page content is bounded to the available space beneath the heading so scrolling
 reaches the final rows at every supported window size.
 `CoachViews` draws the Coach window: Today, Habits and Progress in one centered column,
 read straight from the `Coach` document, so search only filters. `Look` holds the shared
-palette, the capsule controls and the bundled Bricolage Grotesque headline face, which is
+palette, the capsule controls and the bundled Inter typeface, which is
 registered for the process on first use and falls back to the bold system font.
 `PracticeSessionView` uses the same pieces on a stage that is dark in both appearances.
 Shortcut capture stops when leaving its settings pane or deactivating the app.
