@@ -2,7 +2,7 @@
 
 ## Short description
 
-macOS dictation with English coaching. Speak into your apps, learn from corrections, and practise natural phrasing.
+macOS dictation with English coaching. Speak into your apps, and watch your mistakes fix themselves.
 
 ## Topics
 
@@ -11,8 +11,7 @@ macOS dictation with English coaching. Speak into your apps, learn from correcti
 ## Media
 
 The README leads with the English feedback panel, rendered from Voxa’s current
-interface with sample text. A linked practice screenshot shows the next step.
-Both come from `./scripts/preview-feedback.sh`; no personal dictations are used.
+interface with sample text. It comes from `./scripts/preview-feedback.sh`; no personal dictations are used.
 
 There is currently no published GitHub release or project website, so the draft
 keeps the source-installation link and leaves the homepage field empty.

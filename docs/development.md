@@ -16,7 +16,7 @@ behavior. All commands below run from the repository root.
 | `test-install.sh` | Exercise installation and recovery in temporary directories using two supplied signed apps. |
 | `preview-overlay.sh` | Build an optional visual preview without recording or transcription. |
 | `preview-recording-styles.sh` | Build four native Liquid Glass recording-bar concepts for side-by-side and floating previews (macOS 26+). |
-| `preview-feedback.sh` | Render the review, the Coach window, practice and the Shortcuts page with isolated sample data. |
+| `preview-feedback.sh` | Render the dictation window, the review, the Coach window and the Settings pages with isolated sample data. |
 | `preview-workspace.sh` | Build an interactive Settings preview with in-memory fixtures. Out of date: it predates the API Keys page and the Coach window, and does not compile. |
 | `check-text-context.sh` | Inspect focused editor context without recording or an API request. |
 
@@ -141,18 +141,17 @@ Run `./scripts/preview-island.sh`, then open
 The compact **Voxa States** window starts in Listening. Its sidebar holds each state on screen:
 Hidden, Preparing microphone, Listening, Finishing recording, Transcribing, Reviewing, and Feedback.
 Transcribing stays visible through delivery. Pasting and copying have no completion state;
-they go directly to a waiting review, a full review, or a hidden window. Feedback has no compact summary.
+they go directly to a waiting review, the review, good news, or a hidden window.
 Replay runs the recording and delivery sequence through a deliberately delayed review, using the
 production `VoxaIslandView`. Listening writes the example's words at speaking pace, and the button at the top right
-shrinks the window; feedback opens expanded automatically.
+shrinks the window.
 Three synthetic examples cover a single
-correction, grouped edits and a clean review. Save remains in memory, and practice is
-simulated. No microphone, credentials or transcription service is used.
+correction, grouped edits and a dictation without mistakes. No microphone, credentials or transcription service is used.
 
 `AppController` now owns one `DynamicIslandController` for both activity and feedback.
 The controller preserves the native panel and screen, places activity and feedback at bottom center above the Dock, and coalesces published
 updates before choosing a presentation. Completion cleanup clears activity without
-hiding a visible review; pending analysis can bridge to feedback. Practice and shutdown
+hiding a visible review; pending analysis can bridge to feedback. Setup failure and shutdown
 use `hideAll()`. Feedback has no dismissal timer or outside-click monitors; it remains
 visible until an explicit close/save action or a lifecycle transition. `IslandPresentation`
 contains independently tested presentation priority and frame calculations.
@@ -162,14 +161,15 @@ Its 296 × 60 expanded controls, simulated input, isolated frame key, and option
 float are useful for testing finish/cancel without replaying feedback.
 
 The production window is `DictationWindowView`. `DictationLayout` decides its shape and size: 440 points wide with
-two to four 26-point lines, a 44-point pill, the pill with its controls, the waiting review, or the completion
-check. The view draws to that size and `DynamicIslandController` sizes the native window from it, so dictation states are never
-measured. The native window grows before the shape animates and shrinks after it, and has a 16-point clear margin for
+two to four 26-point lines, a 44-point pill, the pill with its controls, the waiting review, the good news, the completion
+check, or a review of a measured height. The view draws to that size and `DynamicIslandController` sizes the native window from it, so only the review is
+measured: it is mounted unseen behind the waiting pill, reports its height, and then the pill grows to it. `DictationShape` animates the size alone and lays the shape out again at every step, which keeps it on its
+bottom edge while the native window changes size. The native window grows before the shape animates and shrinks after it, and has a 16-point clear margin for
 the shape's own shadow; saved positions refer to the shape. `LiveLine.wrap` breaks words into lines itself, so finished lines
 never move and the cursor can follow the last word. The view fades its own contents, because an animated
 `NSWindow.alphaValue` can stay stuck when macOS skips the animation. `InactiveHover` tracks the pointer over the pill
 with an always-active tracking area, because Voxa is never the frontmost app while dictating. The chosen size is saved in `VoxaDictationSmall.v1`.
-Feedback opens directly at 840 points wide with fixes beside the natural version, or 460 points when a review has only one of the two.
+The review has the same width as the dictation window.
 
 For the recording-bar design study, run `./scripts/preview-recording-styles.sh` and
 open `dist/apps.noindex/Voxa Glass Preview.app`. It opens the refined **Compact native**
@@ -194,29 +194,21 @@ concept. This separate preview app needs macOS 26+
 and never records, registers dictation hotkeys, saves preferences, or changes the
 installed recording bar. The production app still supports macOS 13.
 
-The feedback review is a two-pane reading surface in the shared Dynamic Island (`FeedbackReviewView.width(for:)`),
-designed to be read at a glance. The title counts the top four fixes and how many are
-repeated. Each fix is a You said → Better row: `FeedbackPairText` marks the changed words
-on each side (red and struck through, then under a lime highlighter), joining adjacent changes into one
-mark. The Your focus tag comes from the coach's current focus. Clicking a row
-shows its plain-words reason and labelled alternatives; “+ N smaller fixes” reveals the
-rest in the model's order. Misheard words appear in one grey “Not counted” line. The
-natural version box shows the rewritten dictation, or sentence pairs while
-`showsComparison` is on (Compare or ⌘D), and Listen uses `AVSpeechSynthesizer`. Natural
-height is tried before a scrolling fallback; the footer keeps Say it again (⌘R) and Done (⌘S)
-visible. After a second try the same panel shows one verdict per fix beside the second try. The
-shell is opaque and follows the system color scheme: off-white in light mode, near-black in dark mode. Increase Contrast strengthens outlines.
+The review shows mistakes and nothing else, and is designed to be read without reading. Each
+mistake is the few words said, and it puts itself right: see `PhraseFix.swift` for the geometry and
+timing, and [architecture](architecture.md#english-feedback) for how they fit together. Keep it that way
+when changing it: no second column, no paragraph, no setting that has to be understood first. It stays dark in
+both appearances, like the dictation window it grows out of.
 
 Production recording and feedback use `DynamicIslandController`. `IslandPresentation.defaultFrame`
 places every state horizontally at the physical screen center with its bottom 20 points above the usable desktop edge.
-Feedback grows upward from that same bottom edge, including when explanations open or close. SwiftUI drag gestures cover the dictation window's background and the review header, leaving buttons usable. The controller skips resizing during a drag and saves the display-relative horizontal center and bottom edge in `VoxaIslandPosition.v1`. It restores that anchor across recordings and app restarts, clamps larger reviews to the usable desktop, and falls back to bottom center if the saved display is disconnected. Native checks use isolated defaults to verify drag, resize and restoration. The controller limits feedback to 800 points
+Feedback grows upward from that same bottom edge, including when the full text opens or closes. SwiftUI drag gestures cover the window's background, leaving mistakes and buttons usable. The controller skips resizing during a drag and saves the display-relative horizontal center and bottom edge in `VoxaIslandPosition.v1`. It restores that anchor across recordings and app restarts, clamps larger reviews to the usable desktop, and falls back to bottom center if the saved display is disconnected. Native checks use isolated defaults to verify drag, resize and restoration. The controller limits feedback to 800 points
 or the screen height minus 64 points, whichever is smaller. The hosting view disables automatic
-window constraints, while keeping intrinsic content measurement enabled. The controller measures the hosting view after presentation changes, and the shell reports later size changes such as explanation changes through `onGeometryChange`. Feedback uses its content's natural height up to the limit, then scrolls without visible
-indicators. Hover does not affect the review's size; explicit explanation actions fit the panel to its content. `FeedbackPanelController` is retained for standalone
-component previews and is no longer constructed by `AppController`.
-`./scripts/preview-feedback.sh` renders every state of the dictation window, the review and its second-try state, the Coach
-window's three pages with and without history, a practice session from the first exercise
-to the summary, and the Shortcuts page under `.build/feedback-previews/`, in light and dark.
+window constraints. The review reports its height through `onGeometryChange`, including when the rest of the mistakes or the full text
+opens. It uses its natural height up to the limit, then scrolls without visible indicators.
+`./scripts/preview-feedback.sh` renders every state of the dictation window, the review with one, two and many mistakes, long
+phrases and the full text, the good-news pill, the Coach window's three pages with and without
+history, and the Settings pages under `.build/feedback-previews/`, in light and dark.
 It builds a minimal app bundle so the headline font loads as it does in the packaged app.
 It uses synthetic findings and in-memory storage, without microphone capture, credentials
 or user history.
@@ -228,9 +220,9 @@ cover the controls being tested. Its independent appearance and backdrop control
 check light/dark text over white pages, dark pages, and a busy background. Preview-only
 Reduce Transparency and Increase Contrast controls check the opaque fallback without
 changing system preferences.
-Check ranked fixes with repeated mistakes, whole-phrase rewrites, insertions/deletions,
-misheard words, the natural version and its comparison, a review with nothing to fix,
-light/dark appearance and a constrained panel height.
+Check swapped, missing, dropped and replaced words, whole-phrase rewrites, phrases that wrap,
+misheard words, the full text, the good news with and without a habit,
+light/dark desktops and a constrained panel height.
 
 Use `./scripts/preview-workspace.sh` and open
 `.build/workspace-preview/Voxa Workspace Preview.app` to verify native sidebars,
@@ -249,7 +241,7 @@ visible explanations and the floating panel's resizing. The panel stays open dur
 interaction checks until explicitly closed.
 Its Settings preview uses the production shortcut recorder with in-memory bindings.
 Check a new combination, Escape cancellation, reassigning Escape under Cancel / Close,
-the Save feedback and Compare shortcuts, and direct typing/pasting in the full-width secure API
+the Save feedback and Full text shortcuts, and direct typing/pasting in the full-width secure API
 key field. In Privacy, add and remove excluded apps directly on the page. Saving in the fixture
 only clears its synthetic input; the Keychain suite uses a separate disposable item.
 Settings uses native grouped forms, neutral action buttons, and system typography;

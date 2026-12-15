@@ -77,8 +77,7 @@ once more for the resampler's tail, so the streamed audio is exactly the recordi
 `DictationSession.live` publishes the words; updates are tied to the recording ID. After the
 recording stops, the final transcript of the connection is delivered. Any connection
 failure falls back to uploading the same recording with the model's `uploadModel`; an
-empty live transcript is reported as no speech instead of being uploaded again. Practice
-always uses the `uploadModel`.
+empty live transcript is reported as no speech instead of being uploaded again.
 
 Audio and the latest transcript are held in memory. The app does not persist a
 recording/full-transcript history. A failed paste can be recovered with Copy Last
@@ -99,15 +98,15 @@ instructions, a strict `FeedbackAnalysis` schema, and `gpt-6-luna` with low reas
 or the same request to Claude (the chosen `ClaudeModel`, Sonnet 5.5 by default, low effort) when
 `FeedbackService` is `.anthropic`. Every request is built in the OpenAI chat shape; for Claude the transport turns
 it into a Messages API body (cached system prompt, `output_config.format` with `anyOf` in place
-of type lists, `fallbacks: "default"` except on Haiku) and turns the reply back into the chat shape, so the
-feedback, second-try and practice parsers are shared.
-It uses an ephemeral URLSession, `store: false`, a 60-second timeout, and no
+of type lists, `fallbacks: "default"` except on Haiku) and turns the reply back into the chat shape, so one
+parser reads both.
+It uses an ephemeral URLSession, `store: false`, a 120-second timeout, and no
 tools, redirects, or retries.
 Input above 40,000 characters is skipped. Truncated or invalid responses produce
 a quiet menu status. The output budget is 16,384 tokens. Feedback covers English only.
 The response has four parts: `corrections` (ranked, most important first, kept to
-eight), each quoting an exact source excerpt with a better wording, a plain-words reason,
-up to three labelled alternatives, a stable `LearningFocus` and an optional `habit`;
+eight), each quoting an exact source excerpt of a few words with a better wording, a reason of at
+most eight plain words, a stable `LearningFocus` and an optional `habit`;
 `misheard` likely recognition errors, mapped to recognition issues that are never counted;
 `natural`, the whole dictation as `NaturalSentence` pairs of an exact excerpt and how a
 fluent speaker would say it; and `used`, the habits the speaker got right. Pairs must quote
@@ -138,13 +137,8 @@ before the history has loaded are queued. A failed write keeps the change in mem
 Retry; history that cannot be opened is left untouched. `FeedbackController` defaults to an
 in-memory store, so only the app's composition root touches the disk.
 
-**Say it again** records through `DictationSession` with output overridden to none, which
-also skips nearby-text capture. `FeedbackController` adopts that recording as a second try
-instead of a new dictation, so the review survives it; `RetryClient` then compares both
-attempts against the fixes and returns one verdict per fix: fixed, still or skipped, with
-an exact excerpt of the second try. Excerpts that were never said are dropped. A cancelled
-or failed second try restores the first review. **Speak freely** uses the same output
-override and is otherwise an ordinary reviewed dictation. Second tries are never recorded.
+**Speak freely** records through `DictationSession` with output overridden to none, which
+also skips nearby-text capture, and is otherwise an ordinary reviewed dictation.
 
 ### Automatic text context
 
@@ -168,29 +162,41 @@ UTF-16 units and only serialized into the feedback request's untrusted `context`
 field. The prompt limits it to interpretation/phrasing and all response evidence
 remains validated against the original transcript. The feedback controller retains
 only the source app name for its indicator after the request completes. No context
-is attached to a lesson, progress record, practice check, transcription or timing log.
+is attached to a lesson, progress record, transcription or timing log.
 Changing context preferences cancels pending context-bearing feedback as well as
 capture; already-transmitted input cannot be recalled.
 
 See [feedback validation](english-feedback.md) for coaching quality checks.
 
-`FeedbackController` owns the findings array, request generation, presentation,
-and the second-try state. Delivery and recording IDs prevent premature or stale panels.
+`FeedbackController` owns the findings array, request generation and presentation. Delivery and recording IDs prevent premature or stale panels.
 New transcripts cancel earlier analysis; disabling and shutdown invalidate it.
 ⌘S and Esc both close the review. Nothing is saved by hand, and progress is independent
 of either. Neither changes inserted text.
 
-`FeedbackReviewView` shows the top four fixes as You said → Better rows. `FeedbackPairText`
-marks the changed words on each side with a token diff, joining adjacent changes into one
-mark. A fix whose habit is the coach's current focus carries a tag. The natural version
-shows as text or, with `showsComparison` (⌘D), as sentence pairs; `FeedbackSpeech` reads
-it with `AVSpeechSynthesizer` on the Mac. A dictation with no fixes still opens a review
-when its natural version differs. The current transcript and natural version stay in memory
-and are never written to disk. `FeedbackPairText` styling and the `Look` palette are
-shared with the Coach window and practice.
+Only real mistakes open the review. A dictation without any publishes `clean`, a
+`CleanDictation` that names the habit with the longest clean run, or the one it retired, and
+clears itself after a few seconds. The full text (`showsFullText`, ⌘D) opens from either.
+
+`FeedbackReviewView` draws from `ReviewContent`, an equatable snapshot taken from the
+controller, so nothing in it changes while it fades out. Each fix goes through three pure
+steps in `PhraseFix.swift`:
+
+- `PhraseDiff` aligns the words said with the better ones and finds what goes, what comes and
+  what only changes place. Neighbouring edits that swap words become one change; more than
+  three changes in one phrase become a single rewrite. Case, apostrophes and the punctuation
+  around an excerpt are never a change.
+- `PhraseLayout` places every word before and after, the highlighter, and the small note with
+  what was said. One type size, as large as the longest phrase allows, is used for the review.
+- `PhraseTiming` says how far each step is at a given time.
+
+`PhraseFixView` draws a layout at a timing in one `Canvas`, so any moment can be rendered on
+its own; Reduce Motion and the Coach window's focus card draw the last one. `FeedbackSpeech`
+reads a fix or the full text with `AVSpeechSynthesizer` and publishes the word being spoken.
+The transcript and natural version stay in memory and are never written to disk.
+`FeedbackPairText` marks changed words in running text for the Coach window's lists.
 Feedback has no automatic dismissal timer and does not close when clicking elsewhere.
 A review stays visible until an explicit Close or Done action, or a
-recording/practice lifecycle transition. Explicit closing clears the current review
+recording lifecycle transition. Explicit closing clears the current review
 so later delivery and idle callbacks cannot reopen it. Retired auto-close preference
 keys are ignored when loading and omitted when saving preferences.
 
@@ -202,30 +208,6 @@ writes, never for a stalled feedback request.
 Existing v1 preferences default a missing `englishFeedbackEnabled` to false.
 A custom transcription endpoint (OpenAI or Mistral) requires an explicit `VOXA_OPENAI_FEEDBACK_URL`
 (HTTPS, or HTTP loopback for fixtures), avoiding an implicit fallback to OpenAI.
-
-## Two-minute practice
-
-`PracticeSession` owns a separate, explicitly opened interaction on one habit. It has no
-transcript-output dependency. `AppController` shares one `AudioRecorder` between dictation
-and practice, prevents opening practice until dictation/clipboard cleanup completes,
-suspends feedback panels and normal dictation shortcuts while practice is open, and leaves
-the recording overlay hidden only after microphone cleanup. Window close, sleep and quit
-cancel practice; generation checks discard late permission, transcription and checking
-completions. Capture is capped at 30 seconds. Typed answers bypass microphone permission
-and transcription.
-
-`PracticeClient` shares the feedback endpoint and ephemeral transport with two strict
-schemas. One request writes five exercises from the habit's title, rule and examples:
-sentences to say correctly, correct sentences to change so that they need the rule, and one
-small situation. Malformed or repeated exercises are dropped, and fewer than three is a
-failure. Each answer is checked in a second request as right, almost or unclear; "almost"
-always carries a corrected version, falling back to the exercise's known answer. It cannot
-judge pronunciation from transcribed text. No dictation, nearby text or other habit
-accompanies these requests.
-
-An unclear answer is never counted, and a later success is never "first try". A session
-with at least one answer adds one date to the coach's practice log, also when left early.
-Practice does not change a habit's clean run or the dictation records.
 
 ## Settings, credentials, and permissions
 
@@ -240,7 +222,6 @@ reaches the final rows at every supported window size.
 read straight from the `Coach` document, so search only filters. `Look` holds the shared
 palette, the capsule controls and the bundled Inter typeface, which is
 registered for the process on first use and falls back to the bold system font.
-`PracticeSessionView` uses the same pieces on a stage that is dark in both appearances.
 Shortcut capture stops when leaving its settings pane or deactivating the app.
 
 `PreferencesStore` validates and saves one versioned UserDefaults value under
@@ -250,9 +231,8 @@ setup error. Failed saves restore the previous value.
 
 `Keychain` uses native Security APIs for service `com.voxa`, with one account per
 transcription provider: `OPENAI_API_KEY` and `MISTRAL_API_KEY`, matching the environment
-variables of the same names. The selected model's provider supplies the transcription key;
-English feedback and practice checks always use the OpenAI key, so with Voxtral a missing
-OpenAI key only reports a feedback error. The environment source is read-only. Keychain mode retains the
+variables of the same names. The selected model's provider supplies the transcription key
+and the chosen `FeedbackService` the feedback key, so a missing feedback key only reports a feedback error. The environment source is read-only. Keychain mode retains the
 environment fallback for a missing/empty item; denied Keychain access is an error.
 Credentials are not written to preferences or diagnostic logs.
 

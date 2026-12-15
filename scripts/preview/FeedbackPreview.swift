@@ -101,6 +101,13 @@ private enum FeedbackPreview {
         ("two", result([fix("discussed about the change", "discussed the change", "Discuss already means talk about."),
                         fix("We've saw", "We've seen", "After have, say seen.")],
                        [("We discussed about the change.", "We discussed the change."), ("We've saw it works.", "We've seen that it works.")])),
+        // The README picture.
+        ("three", result([fix("How we can avoid", "How can we avoid", "In a question, can comes before we.", habit: questions),
+                          fix("We use hash map", "We use a hash map", "One of many hash maps, so say a.", habit: articles),
+                          fix("discussed about the change", "discussed the change", "Discuss already means talk about.")],
+                         [("How we can avoid the second loop?", "How can we avoid the second loop?"),
+                          ("We use hash map to store each value.", "We store each value in a hash map."),
+                          ("We discussed about the change.", "We discussed the change.")])),
         ("long", result([
             fix("I don't know what is the problem", "I don't know what the problem is", "After I don't know, keep the normal order.", habit: "questions-inside-a-sentence"),
             fix("We use hash map", "We use a hash map", "One of many hash maps, so say a.", habit: articles),

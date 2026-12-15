@@ -67,13 +67,12 @@ nearby-text switches are under **Coach**. Missing permissions have
 Settings contains **General** for permissions, **Shortcuts**, **Privacy**, and **API Keys**.
 The **Model** menu offers GPT-Transcribe and GPT-4o Mini Transcribe (OpenAI), and
 Voxtral Small Transcribe 3 and Voxtral Mini Realtime 3 (Mistral). Both Voxtral models use your Mistral key; English feedback
-and practice checks use the service chosen in **Settings → API Keys**.
+uses the service chosen in **Settings → API Keys**.
 
 **Voxtral Mini Realtime 3** is live: it receives your voice while you speak, writes the
 words in the dictation window, and is nearly finished when you stop. If its connection
 fails, the window says **No live words**. Keep talking: when you stop, Voxa sends the
-recording to Voxtral Small Transcribe 3 instead. Spoken practice answers also use
-Voxtral Small Transcribe 3. The other models transcribe after you stop. Mistral prices the
+recording to Voxtral Small Transcribe 3 instead. The other models transcribe after you stop. Mistral prices the
 two models differently; check its pricing page before switching.
 
 Change shortcuts in **Settings… → Shortcuts**.
@@ -146,51 +145,46 @@ Dictation is inserted normally and never rewritten; feedback failures do not int
 
 Feedback covers your English only: grammar, word choice and natural phrasing. It never
 judges or completes what you explain, and it keeps technical terms as you said them.
-The review is built to read in a few seconds:
+The review is built to take in at a glance, in the same dark window as your dictation:
 
-- The title counts the top fixes (at most four) and says how many belong to your focus habit.
-- Each fix is one **You said → Better** row. Unchanged words are grey, wrong words are
-  struck through in red, and better words sit under a lime highlighter. A fix that belongs
-  to the habit you are working on carries a **Your focus** tag.
-- Click a row for a one-line reason in plain words and, for important fixes, two or
-  three other ways to say it, each labelled (“more precise”, “casual, shorter”).
-- **+ N smaller fixes** shows the rest, most important first.
-- Words that speech recognition probably misheard (for example “O and squared” for
-  “O of n squared”) appear in one grey **Not counted** line, never as mistakes.
-- **Said more naturally** sits on the dark card beside the fixes and rewrites the whole
-  dictation the way a fluent speaker would say it out loud: same ideas, same order,
-  rewritten from scratch where needed. Opening a fix never pushes it out of view.
-  **Compare** (⌘D) shows each of your sentences struck through above its natural version;
-  **Clean** switches back. **Listen** reads the natural version with the system voice,
-  on this Mac.
+- Each mistake is the few words you said, in large type, and it **puts itself right** in
+  front of you: the wrong words turn red, swapped words trade places, a missing word drops
+  in, and a lime highlighter runs under what changed. One follows the other, and three are
+  done in under three seconds.
+- What stays is the sentence to say. What you said is small, red and crossed out just above
+  it, or reads **missing** when a word was left out.
+- Under it is one short reason in plain words. For a mistake that keeps coming back you also
+  see how often you got it right lately: **6 of 10 right**.
+- **Click a mistake to hear it** said right, with each word lit as it is spoken. The voice is
+  the system's, on this Mac.
+- The three most important mistakes are shown; **+2 more** opens the rest.
+- **Full text** (⌘D) opens the whole dictation the way a fluent speaker would say it out
+  loud: same ideas, same order. Sentences that were already natural are grey, so only those
+  worth a look stand out. Words that speech recognition probably misheard (“O and squared”
+  for “O of n squared”) are listed there and never count as mistakes.
 
-A dictation with no mistakes still gets a review when the natural version differs, and
-none when it is already natural. Reviews follow the system light or dark appearance and
-grow before scrolling while the footer stays visible.
+A dictation without mistakes opens no window. The waiting pill says **No mistakes** for a
+moment, with the habit you got right several times in a row, and leaves by itself. When there
+is a more natural way to say it, click the pill or press ⌘D while it shows.
 
-The panel appears after delivery without taking focus and stays open until you close it.
+With **Reduce Motion** on, mistakes appear already put right. Long reviews scroll while the
+bar at the bottom stays visible.
+
+With mistakes, the window appears after delivery without taking focus and stays open until you close it.
 It has no countdown and does not disappear when you move the pointer or click elsewhere.
 Starting a new recording hides the current review; **Coach → Show Latest Feedback**
 reopens an available review until another transcript replaces it.
 
-- **Say it again / ⌘R:** record the same idea once more. Nothing is pasted or copied. The review
-  stays on screen while you speak, so you can read from it. Finish with **Stop and check** or your
-  dictation shortcut; the panel then shows, for example, **3 of 4 fixed**:
-  a check on each fix that landed, **Still there** with a new You said → Better pair for
-  one that did not, and **Not said this time** for a part you left out. The dark card shows
-  your second try with the fixed words highlighted; ⌘D switches to the natural version.
-  Cancelling the recording brings the first review back unchanged. A second try is
-  practice: it is never counted in your progress.
 - **Done / ⌘S** and **Close / Esc:** close the review. There is nothing to save by hand;
   your coach has already noted the habits in it.
-- **Compare / ⌘D:** show or hide the sentence-by-sentence comparison. It only acts while
-  a review with a natural version is open.
+- **Full text / ⌘D:** show or hide the whole dictation, said more naturally. It only acts
+  while a review or the **No mistakes** pill is showing and there is something to open.
 
 These are the default shortcuts. Customize them in **Settings → Shortcuts**;
 the feedback buttons show your current combinations. Click a combination, press
 the new keys, and release them to save. Escape can be assigned to Cancel / Close.
 While feedback is visible these keys act on it; otherwise they pass through normally,
-and plain S, D and R always type normally. During recording, Esc discards the recording
+and plain S and D always type normally. During recording, Esc discards the recording
 before transcription and output. Global shortcuts require Accessibility access.
 
 #### Habits and your focus
@@ -207,31 +201,17 @@ over. A retired habit that slips again comes back.
 Open **Coach → Open Coach…**:
 
 - **Today:** your focus with its latest example and rule, how many clean dictations in a
-  row you have out of five, and **Practise · 2 min**. **Speak freely** offers a topic to
+  row you have out of five. **Speak freely** offers a topic to
   talk about for a minute: it records like a dictation, pastes nothing, and ends in a
   normal review. **Up next** lists the habits that follow.
 - **Habits:** every habit as a You said → Better row with its last ten judged dictations
   (filled is clean, hollow is a slip). Click one for the rule, your latest examples,
-  **Practise this** and **Make it my focus**. Retired habits are listed under **Fixed**.
+  and **Make it my focus**. Retired habits are listed under **Fixed**.
   The search field matches habit names, rules and examples. **Clear coach history…**
   removes everything the coach has kept.
 - **Progress:** mistakes per 100 words for the last eight weeks, minutes spoken and
-  practice sessions this week, habits fixed, and each habit's slips per 1,000 words for
+  dictations without mistakes this week, habits fixed, and each habit's slips per 1,000 words for
   the last four weeks against the four before. A week needs at least 50 words to show a rate.
-
-#### Two-minute practice
-
-**Practise · 2 min**, **Practise this** or **Coach → Practise Now** opens five short spoken
-exercises on one habit: say a sentence with the mistake in it the right way, change a
-correct sentence so that it needs the rule (“Turn it into a question”), and answer a small
-situation. Press **Space** to answer out loud and again to stop, or choose **Type instead**.
-Recording stops by itself after 30 seconds. Each answer is **Right**, **Almost** with a
-You said → Better pair and one reason, or not judged when it could not be understood.
-**Show a hint** gives the first words; **Skip** moves on. The last screen shows how many
-you got right first try and the habit's record in your real dictations.
-
-Practice never pastes, never changes your last dictation, and does not move a habit's
-clean run: only real dictations do. Dictation is paused while the practice window is open.
 
 Settings also has a sidebar search. Search for a page or a control, such as
 “excluded apps”, “shortcuts” or “Keychain”, then choose the matching page.
@@ -242,14 +222,11 @@ English feedback**: OpenAI (`gpt-6-luna`, low reasoning effort, `store: false`, 
 not guarantee zero provider retention; see [OpenAI data controls](https://developers.openai.com/api/docs/guides/your-data))
 or Claude through Anthropic's Messages API with your Anthropic API key, at low effort, using the
 model chosen there: Sonnet 5.5 (the default), Haiku 5.5 or Opus 5.5. With Sonnet and Opus, a request
-Claude declines on safety grounds is re-run on Anthropic's recommended fallback model; Haiku has none. The choice applies to reviews, Say it again and practice; transcription
+Claude declines on safety grounds is re-run on Anthropic's recommended fallback model; Haiku has none. Transcription
 still uses the **Model** menu, since Claude doesn't transcribe audio. When a service refuses,
 for example over an empty credit balance, its own reason is shown under **Coach** in the menu.
 Each feedback request also carries the names and rules of up to 16 of your habits, so
-the same mistake is recognised again; their examples are not sent. **Say it again** sends
-both attempts and the fixes in one more request. Practice sends the habit, its examples
-and your answer; speaking also sends audio to the configured transcription service. All
-of these incur additional API usage. Audio, reviews, second tries and practice answers
+the same mistake is recognised again; their examples are not sent. Audio and reviews
 stay in memory and are never written to disk.
 
 The coach keeps one file, `~/Library/Application Support/Voxa/coach.json`: each habit's
@@ -292,11 +269,10 @@ natural-version sentence is checked against your original dictation. Raw context
 the current capture/request and is not written to history or logs. Provider data
 retention still applies. Turning context off or changing exclusions clears an
 in-progress capture and cancels pending feedback that used context; a request
-already sent cannot be recalled. Practice never captures context.
+already sent cannot be recalled.
 
-The **Privacy** page keeps app exclusions and sending, storage, and practice
-details together. Open **Coach → Open Coach…** in the menu bar for your habits,
-progress and practice.
+The **Privacy** page keeps app exclusions, sending and storage details together.
+Open **Coach → Open Coach…** in the menu bar for your habits and progress.
 
 ### Dictation data
 
