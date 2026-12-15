@@ -160,12 +160,10 @@ struct CoachWindowView: View {
                     .lineSpacing(-4).fixedSize(horizontal: false, vertical: true).padding(.top, 10)
                     .accessibilityAddTraits(.isHeader)
                 if let example = focus.examples.first {
-                    let pair = FeedbackPairText(said: example.said, better: example.better)
-                    VStack(alignment: .leading, spacing: 6) {
-                        Text(pair.said(onHero: true)).font(Look.text(16))
-                        Text(pair.better(size: 22, weight: .semibold, onHero: true))
-                    }
-                    .fixedSize(horizontal: false, vertical: true).padding(.top, 22)
+                    // Drawn like the review, so the same mistake looks the same in both places.
+                    PhraseFixView(layout: PhraseLayout(PhraseDiff(said: example.said, better: example.better),
+                                                       textSize: 24, width: 380, measure: PhraseFixView.measure))
+                    .padding(.top, 20)
                     .accessibilityElement(children: .ignore)
                     .accessibilityLabel("You said: \(example.said). Better: \(example.better)")
                 }

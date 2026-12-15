@@ -8,6 +8,8 @@ enum IslandPresentation: Equatable {
     case processing
     case completion
     case reviewing
+    /// No mistakes: a moment of good news.
+    case clean
     case feedback
 
     enum Activity: CaseIterable {
@@ -17,17 +19,15 @@ enum IslandPresentation: Equatable {
         case outputting
     }
 
-    /// `reviewHeld` keeps a visible review on screen through a recording, as Say it again needs:
-    /// the speaker reads the sentences while saying them again.
-    static func resolve(activity: Activity, feedbackVisible: Bool,
-                        awaitingFeedback: Bool, isAnalyzing: Bool, reviewHeld: Bool = false) -> Self {
-        if reviewHeld && feedbackVisible { return .feedback }
+    static func resolve(activity: Activity, feedbackVisible: Bool, cleanVisible: Bool = false,
+                        awaitingFeedback: Bool, isAnalyzing: Bool) -> Self {
         switch activity {
         case .listening: return .recording
         case .transcribing: return .processing
         case .idle, .outputting: break
         }
         if feedbackVisible { return .feedback }
+        if cleanVisible { return .clean }
         if activity == .outputting { return .completion }
         if awaitingFeedback && isAnalyzing { return .reviewing }
         return .hidden

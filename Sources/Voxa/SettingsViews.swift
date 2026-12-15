@@ -84,7 +84,7 @@ struct APIKeySettingsView: View {
     var body: some View {
         SettingsPage(title: "API Keys", subtitle: "Connect the services used for dictation and English feedback.") {
             SettingsCard(title: "English feedback",
-                         footer: "Writes your reviews, and checks Say it again. Transcription is set by the Model menu.") {
+                         footer: "Writes your reviews. Transcription is set by the Model menu.") {
                 SettingsRow(title: "Service", detail: feedbackService == .openAI ? "OpenAI · \(FeedbackClient.model)" : "Anthropic",
                             divider: false) {
                     segments(FeedbackService.allCases, selected: feedbackService, title: \.name, action: onFeedbackService)
@@ -103,7 +103,7 @@ struct APIKeySettingsView: View {
             keyCard(.openAI, input: $openAIInput,
                     use: "Used for dictation with GPT models, and for English feedback when OpenAI is chosen above.")
             keyCard(.anthropic, input: anthropicInput,
-                    use: "Used for English feedback and Say it again when Claude is chosen above. Claude doesn’t transcribe audio.")
+                    use: "Used for English feedback when Claude is chosen above. Claude doesn’t transcribe audio.")
             keyCard(.mistral, input: $mistralInput,
                     use: "Used only for dictation with Voxtral.")
         }
@@ -172,7 +172,6 @@ struct ShortcutsSettingsView: View {
     let saveFeedback: HotkeyOption
     let cancel: HotkeyOption
     var compareFeedback = HotkeyOption.defaultCompareFeedback
-    var retryFeedback = HotkeyOption.defaultRetryFeedback
     var canEdit = true
     var canSubmit = true
 
@@ -194,8 +193,7 @@ struct ShortcutsSettingsView: View {
                          footer: "These act only while a recording or a review is showing. Otherwise the keys type normally.") {
                 row("Cancel / Close", detail: "Discard dictation or close feedback.", current: cancel, target: .cancel, divider: false)
                 row("Done", detail: "Close feedback when you have read it.", current: saveFeedback, target: .saveFeedback)
-                row("Compare", detail: "Show or hide your sentences next to the natural version.", current: compareFeedback, target: .compareFeedback)
-                row("Say it again", detail: "Record the same idea once more. Nothing is pasted.", current: retryFeedback, target: .retryFeedback)
+                row("Full text", detail: "Show or hide everything you said, said more naturally.", current: compareFeedback, target: .compareFeedback)
             }
         }
         .disabled(!canEdit)
@@ -251,7 +249,6 @@ struct VoxaSettingsView: View {
             ShortcutsSettingsView(recorder: hotkeyRecorder, toggle: controller.toggleHotkey,
                 finishAndSubmit: controller.finishAndSubmitHotkey, saveFeedback: controller.saveFeedbackHotkey,
                 cancel: controller.cancelHotkey, compareFeedback: controller.compareFeedbackHotkey,
-                retryFeedback: controller.retryFeedbackHotkey,
                 canEdit: !controller.isBusy && controller.isReady,
                 canSubmit: controller.outputMode == .clipboardAutopaste)
         case .privacy:
@@ -278,7 +275,6 @@ struct VoxaSettingsView: View {
             case .saveFeedback: controller.setSaveFeedbackHotkey(hotkey)
             case .cancel: controller.setCancelHotkey(hotkey)
             case .compareFeedback: controller.setCompareFeedbackHotkey(hotkey)
-            case .retryFeedback: controller.setRetryFeedbackHotkey(hotkey)
             }
         }
         hotkeyRecorder.onCaptureStateChanged = { controller.setHotkeyCaptureEnabled($0) }
@@ -291,7 +287,6 @@ enum HotkeyRecordingTarget: Equatable {
     case saveFeedback
     case cancel
     case compareFeedback
-    case retryFeedback
 }
 
 final class HotkeyRecorder: ObservableObject {

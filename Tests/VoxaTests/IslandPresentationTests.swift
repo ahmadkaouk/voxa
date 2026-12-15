@@ -32,13 +32,12 @@ enum IslandPresentationChecks {
             awaitingFeedback: false, isAnalyzing: false), .feedback)
         try unitEqual(IslandPresentation.resolve(activity: .idle, feedbackVisible: false,
             awaitingFeedback: false, isAnalyzing: false), .hidden)
-        // Say it again keeps the visible review through its recording and check.
-        for activity in IslandPresentation.Activity.allCases {
-            try unitEqual(IslandPresentation.resolve(activity: activity, feedbackVisible: true,
-                awaitingFeedback: false, isAnalyzing: true, reviewHeld: true), .feedback)
+        // Good news replaces the checkmark too, and a recording still comes first.
+        for (activity, expected) in [(IslandPresentation.Activity.idle, IslandPresentation.clean), (.outputting, .clean),
+                                     (.listening, .recording), (.transcribing, .processing)] {
+            try unitEqual(IslandPresentation.resolve(activity: activity, feedbackVisible: false, cleanVisible: true,
+                awaitingFeedback: true, isAnalyzing: false), expected)
         }
-        try unitEqual(IslandPresentation.resolve(activity: .listening, feedbackVisible: false,
-            awaitingFeedback: false, isAnalyzing: false, reviewHeld: true), .recording)
     }
 
     static func slowFeedbackBridgesOnlyTheCurrentDelivery() throws {

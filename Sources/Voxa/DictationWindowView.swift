@@ -5,10 +5,15 @@ private typealias DictationViewState<Value> = SwiftUI.State<Value>
 
 /// The window shown while dictating: the words as they are heard, or the voice when the model
 /// writes nothing until the end, above a bar with the time, Stop and Cancel. It shrinks to a pill
-/// on request, and while English feedback is on its way. Dark in both appearances.
+/// on request, and while English feedback is on its way; then that pill says there were no
+/// mistakes, or grows into the review. Dark in both appearances.
 struct DictationWindowView: View {
     @ObservedObject var activity: ActivityOverlayModel
     let presentation: IslandPresentation
+    var review = ReviewActions()
+    var maximumHeight: CGFloat = 680
+    var settled = false
+    var onReviewHeight: (CGFloat) -> Void = { _ in }
     var onMove: ((CGPoint, CGPoint, Bool) -> Void)?
     @Environment(\.accessibilityReduceMotion) private var reduceMotion
     @Environment(\.colorSchemeContrast) private var contrast
@@ -16,20 +21,33 @@ struct DictationWindowView: View {
 
     private var recording: Bool { presentation == .recording }
     private var hasWords: Bool { !activity.lines.isEmpty }
-    private var title: String { presentation == .reviewing ? "Reviewing your English" : activity.content.title }
+    private var title: String {
+        switch presentation {
+        case .reviewing: return "Reviewing your English"
+        case .feedback: return "English feedback"
+        case .clean: return "No mistakes"
+        default: return activity.content.title
+        }
+    }
 
     var body: some View {
         if let layout = activity.layout(for: presentation) {
-            let shape = RoundedRectangle(cornerRadius: layout.cornerRadius, style: .circular)
-            ZStack(alignment: .bottom) { content(layout) }
-                .frame(width: layout.size.width, height: layout.size.height, alignment: .bottom)
-                .background(Look.stageCard)
-                .clipShape(shape)
-                .overlay(shape.strokeBorder(.white.opacity(contrast == .increased ? 0.5 : 0.16), lineWidth: 1)
-                    .allowsHitTesting(false))
-                .background(shape.fill(Look.stageCard).shadow(color: .black.opacity(0.32), radius: 7, y: 3))
+            ZStack(alignment: .bottom) {
+                if presentation == .feedback, let content = activity.review {
+                    // Mounted before the pill grows, so it can be measured first.
+                    FeedbackReviewView(content: content, actions: review, maximumHeight: maximumHeight, settled: settled,
+                                       onHeight: onReviewHeight, onMove: onMove)
+                        // The text fades in once there is room for it. Only its opacity animates, not its place.
+                        .animation(nil, value: layout.isReview)
+                        .opacity(layout.isReview ? 1 : 0).allowsHitTesting(layout.isReview)
+                        .animation(reduceMotion || settled ? nil : .easeOut(duration: 0.18).delay(0.14), value: layout.isReview)
+                }
+                content(layout)
+            }
+                .modifier(DictationShape(size: layout.size, cornerRadius: layout.cornerRadius, layout: layout,
+                                         border: contrast == .increased ? 0.5 : 0.16))
+                .animation(reduceMotion || settled ? nil : .spring(response: 0.32, dampingFraction: 0.9), value: layout)
                 .environment(\.colorScheme, .dark)
-                .animation(reduceMotion ? nil : .spring(response: 0.32, dampingFraction: 0.9), value: layout)
                 .opacity(appeared && !activity.leaving ? 1 : 0)
                 .animation(.easeOut(duration: 0.15), value: appeared && !activity.leaving)
                 .onAppear { appeared = true }
@@ -44,16 +62,27 @@ struct DictationWindowView: View {
         }
     }
 
+    /// What was there leaves at once, and the next thing arrives while the shape settles.
+    private static let swap = AnyTransition.asymmetric(insertion: .opacity.animation(.easeOut(duration: 0.18).delay(0.06)),
+                                                       removal: .opacity.animation(.easeOut(duration: 0.08)))
+
     @ViewBuilder private func content(_ layout: DictationLayout) -> some View {
         switch layout {
-        case .window(let lines): window(lines: lines).transition(.opacity)
-        case .small, .smallControls: pill(controls: layout == .smallControls).transition(.opacity)
-        case .reviewing: reviewing.transition(.opacity)
+        case .window(let lines): window(lines: lines).transition(Self.swap)
+        case .small, .smallControls: pill(controls: layout == .smallControls).transition(Self.swap)
+        case .reviewing: reviewing.transition(Self.swap)
+        case .clean:
+            if let news = activity.clean {
+                CleanPill(news: news, settled: settled).contentShape(Rectangle())
+                    .onTapGesture { if news.hasMore { review.onFullText() } }
+                    .modifier(handle).transition(Self.swap)
+            }
+        case .review: EmptyView()
         case .done:
             Image(systemName: "checkmark").font(.system(size: 15, weight: .bold)).foregroundStyle(Look.lime)
                 .frame(width: layout.size.width, height: layout.size.height)
                 .modifier(handle).help(title).accessibilityLabel(title)
-                .transition(.opacity)
+                .transition(Self.swap)
         }
     }
 
@@ -96,48 +125,23 @@ struct DictationWindowView: View {
     }
 
     private var footer: some View {
-        HStack(spacing: 4) {
-            HStack(spacing: 8) {
-                StatusDot(color: recording ? Look.recording : Look.lime, pulses: !recording)
-                if recording {
-                    ElapsedTime(since: activity.startedAt)
-                    if activity.live.phase == .lost {
-                        Text("· No live words")
-                            .help("Still recording. Voxa will transcribe it when you stop.")
-                    }
-                } else { Text("Finishing") }
-            }
-            .font(Look.text(13)).foregroundStyle(Look.heroSecondary).lineLimit(1)
-            .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
-            .modifier(handle)
+        StageFooter(onMove: onMove) {
+            StatusDot(color: recording ? Look.recording : Look.lime, pulses: !recording)
             if recording {
-                command("Stop", key: activity.content.stopShortcut, color: .white, action: activity.onStop)
+                ElapsedTime(since: activity.startedAt)
+                if activity.live.phase == .lost {
+                    Text("· No live words")
+                        .help("Still recording. Voxa will transcribe it when you stop.")
+                }
+            } else { Text("Finishing") }
+        } commands: {
+            if recording {
+                StageCommand(title: "Stop", key: activity.content.stopShortcut, action: activity.onStop)
                     .accessibilityLabel("Finish dictation").help("Finish dictation and insert text")
-                command("Cancel", key: activity.content.cancelShortcut, color: Look.heroSecondary, action: activity.onCancel)
+                StageCommand(title: "Cancel", key: activity.content.cancelShortcut, color: Look.heroSecondary, action: activity.onCancel)
                     .accessibilityLabel("Cancel dictation").help("Discard this recording")
             }
         }
-        .padding(.leading, 16).padding(.trailing, 6)
-        .frame(height: DictationLayout.footerHeight)
-        .background(Look.stage, in: UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 19,
-                                                           bottomTrailingRadius: 19, topTrailingRadius: 12))
-        .padding(.horizontal, DictationLayout.inset)
-    }
-
-    private func command(_ title: String, key: String, color: Color, action: @escaping () -> Void) -> some View {
-        Button(action: action) {
-            HStack(spacing: 7) {
-                Text(title).font(Look.text(13, .medium)).foregroundStyle(color)
-                if !key.isEmpty {
-                    Text(key).font(Look.text(12, .semibold)).foregroundStyle(.white)
-                        .padding(.horizontal, 7).padding(.vertical, 3)
-                        .background(Look.stageKey, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
-                }
-            }
-            .fixedSize()
-            .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
-        }
-        .buttonStyle(PressedButtonStyle())
     }
 
     // MARK: Pills
@@ -200,6 +204,52 @@ struct DictationWindowView: View {
     }
 
     private var handle: IslandMoveHandle { IslandMoveHandle(onMove: onMove) }
+}
+
+/// The bar along the bottom of the window: what is going on, then what can be done about it.
+struct StageFooter<Status: View, Commands: View>: View {
+    var onMove: ((CGPoint, CGPoint, Bool) -> Void)?
+    @ViewBuilder var status: Status
+    @ViewBuilder var commands: Commands
+
+    var body: some View {
+        HStack(spacing: 4) {
+            HStack(spacing: 8) { status }
+                .font(Look.text(13)).foregroundStyle(Look.heroSecondary).lineLimit(1)
+                .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .leading)
+                .modifier(IslandMoveHandle(onMove: onMove))
+            commands
+        }
+        .padding(.leading, 16).padding(.trailing, 6)
+        .frame(height: DictationLayout.footerHeight)
+        .background(Look.stage, in: UnevenRoundedRectangle(topLeadingRadius: 12, bottomLeadingRadius: 19,
+                                                           bottomTrailingRadius: 19, topTrailingRadius: 12))
+        .padding(.horizontal, DictationLayout.inset)
+    }
+}
+
+/// A command in that bar, next to the key that does the same.
+struct StageCommand: View {
+    let title: String
+    let key: String
+    var color: Color = .white
+    let action: () -> Void
+
+    var body: some View {
+        Button(action: action) {
+            HStack(spacing: 7) {
+                Text(title).font(Look.text(13, .medium)).foregroundStyle(color)
+                if !key.isEmpty {
+                    Text(key).font(Look.text(12, .semibold)).foregroundStyle(.white)
+                        .padding(.horizontal, 7).padding(.vertical, 3)
+                        .background(Look.stageKey, in: RoundedRectangle(cornerRadius: 6, style: .continuous))
+                }
+            }
+            .fixedSize()
+            .padding(.horizontal, 8).frame(height: 32).contentShape(Rectangle())
+        }
+        .buttonStyle(PressedButtonStyle())
+    }
 }
 
 /// The newest lines, with the voice bars where the next word will go.
@@ -319,5 +369,31 @@ private struct ElapsedTime: View {
 private struct PressedButtonStyle: ButtonStyle {
     func makeBody(configuration: Configuration) -> some View {
         configuration.label.opacity(configuration.isPressed ? 0.6 : 1)
+    }
+}
+
+/// The dark shape at one moment of its growth. Only its size and corners animate: it is laid out
+/// again at every step, so it stays on the bottom edge even when the native window changes size
+/// in the same moment.
+private struct DictationShape: ViewModifier, Animatable {
+    var size: CGSize
+    var cornerRadius: CGFloat
+    let layout: DictationLayout
+    let border: Double
+
+    var animatableData: AnimatablePair<CGSize.AnimatableData, CGFloat> {
+        get { .init(size.animatableData, cornerRadius) }
+        set { size.animatableData = newValue.first; cornerRadius = newValue.second }
+    }
+
+    func body(content: Content) -> some View {
+        let shape = RoundedRectangle(cornerRadius: max(0, cornerRadius), style: .circular)
+        content
+            .frame(width: max(1, size.width), height: max(1, size.height), alignment: .bottom)
+            .background(Look.stageCard)
+            .clipShape(shape)
+            .overlay(shape.strokeBorder(.white.opacity(border), lineWidth: 1).allowsHitTesting(false))
+            .background(shape.fill(Look.stageCard).shadow(color: .black.opacity(0.32), radius: 7, y: 3))
+            .animation(nil, value: layout)
     }
 }

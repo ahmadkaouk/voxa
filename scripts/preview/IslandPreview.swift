@@ -5,7 +5,7 @@ import SwiftUI
 private typealias PreviewIslandState<Value> = SwiftUI.State<Value>
 
 private enum IslandScenario: String, CaseIterable, Identifiable {
-    case single = "One correction", grouped = "Several corrections", clean = "Looking good"
+    case single = "One correction", grouped = "Several corrections", clean = "No mistakes"
     var id: Self { self }
 
     var transcript: String {
@@ -85,7 +85,7 @@ private enum IslandStep: String, CaseIterable, Identifiable {
         case .finishing: return "Briefly shown while the audio recording finishes."
         case .transcribing: return "Shown while your audio is turned into text and inserted."
         case .reviewing: return "Shown when text is delivered but English feedback is still loading."
-        case .feedback: return "The full review opens when English feedback is ready."
+        case .feedback: return "Each mistake puts itself right. Without mistakes, a short note comes and goes by itself."
         }
     }
     var isFeedback: Bool { self == .feedback }
@@ -131,11 +131,24 @@ private final class IslandFixtures: ObservableObject {
         activity.onToggleSize = { [weak self] in self?.activity.minimized.toggle() }
         activity.onCancel = { [weak self] in self?.cancel() }
         activity.onStop = { [weak self] in self?.finish() }
-        reviewSubscription = feedback.$panelVisible.dropFirst().sink { [weak self] visible in
-            guard let self, !visible, self.step.isFeedback else { return }
-            self.present(.ready)
-            self.notice = "Review closed. Start a preview or replay the flow."
+        reviewSubscription = feedback.objectWillChange.receive(on: DispatchQueue.main).sink { [weak self] in
+            guard let self else { return }
+            if self.step.isFeedback, !self.feedback.isAnalyzing, !self.feedback.panelVisible, self.feedback.clean == nil {
+                self.present(.ready)
+                self.notice = "Review closed. Start a preview or replay the flow."
+            }
+            self.sync()
         }
+    }
+
+    /// What the window controller does in the app: one presentation for the whole cycle.
+    func sync() {
+        let next = IslandPresentation.resolve(activity: activity.phase.islandActivity,
+            feedbackVisible: feedback.panelVisible, cleanVisible: feedback.clean != nil,
+            awaitingFeedback: activity.awaitingFeedback, isAnalyzing: feedback.isAnalyzing || step == .reviewing)
+        if next == .feedback { activity.review = ReviewContent(feedback) } else if activity.reviewHeight != nil { activity.reviewHeight = nil }
+        if next == .clean { activity.clean = feedback.clean }
+        activity.presented = next
     }
 
     private func reset(analysisDelay: Duration = .milliseconds(180)) {
@@ -242,6 +255,7 @@ private final class IslandFixtures: ObservableObject {
         activity.level = next == .listening ? 0.3 : 0
         activity.awaitingFeedback = next == .reviewing
         activity.phase = phase
+        sync()
     }
 
     func cancel() {
@@ -361,7 +375,8 @@ private struct IslandGalleryView: View {
                     .frame(maxWidth: .infinity, maxHeight: .infinity)
                 } else {
                     VoxaIslandView(activity: fixtures.activity, feedback: fixtures.feedback,
-                        maximumHeight: max(240, geometry.size.height - 48), allowsDragging: false)
+                        maximumHeight: max(240, geometry.size.height - 48), allowsDragging: false,
+                        onReviewHeight: { fixtures.activity.reviewHeight = $0 })
                         .id(ObjectIdentifier(fixtures.feedback))
                         .environment(\._accessibilityReduceMotion, reducedMotion)
                         .fixedSize(horizontal: true, vertical: true)

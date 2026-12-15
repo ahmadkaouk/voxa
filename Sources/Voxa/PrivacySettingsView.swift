@@ -47,8 +47,7 @@ struct PrivacySettingsView: View {
                     ? "Audio for transcription, while you speak. If the live connection drops, the recording is sent again when you stop. Nothing else."
                     : "Audio for transcription. Nothing else.", divider: false)
                 detail("Sent to \(feedbackService.keyProvider.name)", "With English feedback on: your dictation and optional nearby text, for your review. No screenshots. Coaching uses additional API requests.")
-                detail("Say it again", "Both attempts and the fixes are sent to compare them. Nothing is pasted or saved.")
-                detail("Stored on this Mac", "Your habits with a few short corrected excerpts each, and counts for each reviewed dictation. Full dictations, captured context, second tries and audio aren’t saved.")
+                detail("Stored on this Mac", "Your habits with a few short corrected excerpts each, and counts for each reviewed dictation. Full dictations, captured context and audio aren’t saved.")
                 detail("Your habits", "Found in your own dictation. Their names and rules, not their examples, go with later feedback requests. Clear them in the Coach window.")
                 Link(destination: URL(string: "https://developers.openai.com/api/docs/guides/your-data")!) {
                     HStack(spacing: 5) {

@@ -66,14 +66,12 @@ struct FeedbackClient: FeedbackAnalyzing {
     punctuation, capitalisation, fillers, contractions, informal speech such as "wanna", accepted
     dialects and wording that is already natural. Ignore false starts and mistakes the speaker corrected
     themselves; judge the final wording.
+    The speaker sees said turn into better word by word, in large type, and takes it in at a glance.
     said is an exact contiguous excerpt of the transcript, including its punctuation: the words that
-    change plus only the few around them needed to read it, usually 2 to 8 words.
-    better replaces exactly that excerpt and changes only what is needed.
-    why is one short sentence in plain words, without grammar terms: "After two, use the plural."
-    Keep it under 100 characters.
-    alternatives: for the most important corrections, 2 or 3 other natural ways to say the same excerpt,
-    each with difference, 1 to 4 words on how it differs from better: "more precise", "casual, shorter",
-    "more formal". Otherwise [].
+    change plus only the one or two around them needed to recognise it, usually 2 to 6 words. Two
+    separate mistakes are two corrections.
+    better replaces exactly that excerpt and keeps every word that was already right.
+    why is one sentence of at most 8 plain words, without grammar terms: "After two, use the plural."
     focus is the closest category, or null. A mistake uses only past_tense, agreement, articles,
     prepositions, question_order, verb_form, plurals or sentence_structure.
 
@@ -100,8 +98,7 @@ struct FeedbackClient: FeedbackAnalyzing {
     "the two index" -> "the two indices", mistake, plurals, "After two, use the plural.",
     habit "Plural after a number": "After two or more, add the plural ending."
     "if total is different than target" -> "if the total doesn't match the target", mistake, articles,
-    "Say the total and the target. Doesn't match is quicker to say.", alternatives:
-    "if the sum isn't equal to the target" (more precise), "if the sum is off" (casual, shorter)
+    "Say the total and the target."
     "we've saw" -> "we've seen", mistake, verb_form, "After have, use seen, not saw."
     "one time" -> "once", awkward, null, "Once is the natural way to say one time."
     misheard: "O and squared" -> "O of n squared"
@@ -187,7 +184,7 @@ struct FeedbackClient: FeedbackAnalyzing {
         return try Self.parse(try await response(body: body, apiKey: apiKey), transcript: transcript)
     }
 
-    /// Shared transport for feedback and second tries; same endpoint and privacy boundaries.
+    /// The one request feedback makes.
     /// `body` is always in the OpenAI chat shape built by `structuredRequest`, and the reply always
     /// comes back in that shape: with Claude, both are translated here, so every parser stays the same.
     func response(body: Data, apiKey: String) async throws -> Data {
@@ -298,12 +295,9 @@ struct FeedbackClient: FeedbackAnalyzing {
             ["type": "null"]]]
         let focus: [String: Any] = ["anyOf": [
             ["type": "string", "enum": LearningFocus.allCases.map(\.rawValue)], ["type": "null"]]]
-        let alternative: [String: Any] = ["type": "object", "additionalProperties": false,
-            "required": ["wording", "difference"], "properties": ["wording": string, "difference": string]]
         let correctionProperties: [String: Any] = [
             "said": string, "better": string, "why": string,
             "kind": ["type": "string", "enum": WireResponse.Correction.Kind.allCases.map(\.rawValue)],
-            "alternatives": ["type": "array", "items": alternative],
             "focus": focus, "habit": habit,
         ]
         let correction: [String: Any] = ["type": "object", "properties": correctionProperties,
@@ -342,12 +336,10 @@ struct FeedbackClient: FeedbackAnalyzing {
     private struct WireResponse: Decodable {
         struct Correction: Decodable {
             enum Kind: String, Decodable, CaseIterable { case mistake, awkward }
-            struct Alternative: Decodable { let wording: String; let difference: String }
             let said: String
             let better: String
             let why: String
             let kind: Kind
-            let alternatives: [Alternative]
             let focus: LearningFocus?
             let habit: HabitTag?
         }
@@ -368,9 +360,6 @@ struct FeedbackClient: FeedbackAnalyzing {
         let corrections = response.corrections.prefix(correctionLimit).map { item in
             EnglishFeedback(kind: item.kind == .mistake ? .grammar : .phrasing, original: item.said,
                 suggestion: item.better, explanation: item.why, practicePrompt: "",
-                alternatives: item.alternatives.prefix(EnglishFeedback.alternativeLimit).map {
-                    SpokenAlternative(wording: $0.wording, explanation: $0.difference)
-                },
                 // A non-grammar category can't describe a mistake; drop the label, not the correction.
                 focus: item.kind == .mistake && item.focus?.isGrammar == false ? nil : item.focus,
                 // A malformed habit loses its label, never the correction.

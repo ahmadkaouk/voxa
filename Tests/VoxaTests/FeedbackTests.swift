@@ -52,21 +52,6 @@ final class MemoryCoach: CoachStoring {
 }
 
 @MainActor
-final class RetryFixture: RetryChecking {
-    var outcomes = [RetryOutcome(status: .fixed, evidence: "I went", better: nil)]
-    var gate: PipelineGate?
-    var fail = false
-    var calls: [(first: String, second: String, fixes: Int)] = []
-    func check(first: String, fixes: [EnglishFeedback], second: String, apiKey: String) async throws -> RetryResult {
-        calls.append((first, second, fixes.count))
-        let captured = outcomes
-        await gate?.wait()
-        if fail { throw FeedbackError.network }
-        return RetryResult(transcript: second, outcomes: captured)
-    }
-}
-
-@MainActor
 enum FeedbackChecks {
     static func reviewsStayOpenUntilExplicitlyClosed() async throws {
         let fixture = FeedbackFixture()
@@ -83,7 +68,7 @@ enum FeedbackChecks {
         try unitExpect(controller.finishReview())
         try unitExpect(!controller.panelVisible && controller.findings.isEmpty && !controller.hasReview)
         // With no review the shortcuts pass through, and callbacks cannot bring it back.
-        try unitExpect(!controller.finishReview() && !controller.discardReview() && !controller.toggleComparison())
+        try unitExpect(!controller.finishReview() && !controller.discardReview() && !controller.toggleFullText())
         controller.deliveryFinished(id: id); controller.updateDictation(.idle); controller.showLatest()
         try unitExpect(!controller.panelVisible)
         // Close behaves like Done.
@@ -183,7 +168,6 @@ enum FeedbackChecks {
         let fixture = FeedbackFixture()
         fixture.findings = [phrasing, misheard, lesson]
         let controller = try await ready(fixture)
-        controller.onSayItAgain = { true }
         let id = UUID()
         start(controller, id: id); finish(controller, id: id)
         try await eventually { controller.panelVisible }
@@ -191,118 +175,99 @@ enum FeedbackChecks {
         try unitEqual(controller.fixes.map(\.feedback), [phrasing, lesson])
         try unitEqual(controller.transcriptionIssues.map(\.feedback), [misheard])
         try unitEqual(controller.coach.document.records.first?.mistakes, 2)
-        try unitExpect(controller.canSayItAgain)
         await controller.shutdown()
     }
 
-    static func recognitionOnlyReview() async throws {
+    static func cleanDictationsOnlyShowGoodNews() async throws {
         let fixture = FeedbackFixture()
         fixture.findings = [misheard]
-        let controller = try await ready(fixture)
-        controller.onSayItAgain = { true }
+        let controller = try await ready(fixture, cleanSeconds: 0.05)
         let id = UUID()
         start(controller, id: id); finish(controller, id: id)
-        try await eventually { controller.panelVisible }
-        try unitExpect(controller.fixes.isEmpty && controller.transcriptionIssues.count == 1)
-        // Nothing to try again, so that shortcut passes through.
-        try unitExpect(!controller.canSayItAgain && !controller.sayItAgain())
+        // A word the recognition got wrong is not a mistake: no window, only the good news.
+        try await eventually { controller.clean != nil }
+        try unitEqual(controller.clean, CleanDictation())
+        try unitExpect(!controller.panelVisible && controller.fixes.isEmpty && controller.transcriptionIssues.count == 1)
         try unitEqual(controller.coach.document.records.first?.mistakes, 0)
-        try unitExpect(controller.finishReview() && !controller.panelVisible)
+        try unitExpect(!controller.toggleFullText()) // It was already natural.
+        // It leaves by itself, and repeated callbacks cannot bring it back.
+        try await eventually { controller.clean == nil }
+        controller.deliveryFinished(id: id); controller.updateDictation(.idle)
+        try unitExpect(controller.clean == nil && !controller.panelVisible)
+        // Nothing analysable, such as another language, is not praised.
+        fixture.findings = []
+        let silent = UUID()
+        start(controller, id: silent); finish(controller, id: silent)
+        try await eventually { !controller.isAnalyzing }
+        try unitExpect(controller.clean == nil && !controller.panelVisible)
+        await controller.shutdown()
+
+        // A new recording takes the good news away at once.
+        fixture.findings = [misheard]
+        let slow = try await ready(fixture, cleanSeconds: 60)
+        let next = UUID()
+        start(slow, id: next); finish(slow, id: next)
+        try await eventually { slow.clean != nil }
+        slow.updateDictation(.starting(context(UUID()), requested: nil))
+        try unitExpect(slow.clean == nil)
+        slow.updateDictation(.idle)
+        try unitExpect(slow.clean == nil && !slow.panelVisible)
+        await slow.shutdown()
+    }
+
+    static func goodNewsNamesTheHabitThatImproved() async throws {
+        let store = MemoryCoach(), fixture = FeedbackFixture(), now = Date()
+        func record(_ age: Double, slipped: Bool) -> CoachRecord {
+            CoachRecord(id: UUID(), date: now.addingTimeInterval(-age * 3600), words: 10, seconds: 4,
+                        mistakes: slipped ? 1 : 0, slipped: slipped ? [habitID] : [], clean: slipped ? [] : [habitID])
+        }
+        store.document.habits = [Habit(id: habitID, title: habit.title, rule: habit.rule, examples: [], firstSeen: now, fixedAt: nil)]
+        // Missed often, then right once.
+        store.document.records = (2...6).reversed().map { record(Double($0), slipped: true) } + [record(1, slipped: false)]
+        fixture.findings = [taggedLesson]
+        let controller = try await ready(fixture, coach: store, cleanSeconds: 60)
+        // While it is still missed, the correction says how often it went right lately.
+        let before = controller.record(for: taggedLesson)
+        try unitExpect(before?.right == 1 && before?.of == 6)
+        try unitExpect(controller.record(for: lesson) == nil) // Not a known habit.
+        fixture.findings = []; fixture.used = [habitID]
+        fixture.natural = [NaturalSentence(said: lesson.original, natural: lesson.original)]
+        let id = UUID()
+        start(controller, id: id); finish(controller, id: id)
+        try await eventually { controller.clean != nil }
+        try unitEqual(controller.clean, CleanDictation(habit: habit.title, streak: 2))
         await controller.shutdown()
     }
 
-    static func naturalOnlyReviewAndComparison() async throws {
+    static func fullTextOpensFromTheReviewAndTheGoodNews() async throws {
         let fixture = FeedbackFixture()
         fixture.findings = []; fixture.natural = rewrite
-        let controller = try await ready(fixture)
+        let controller = try await ready(fixture, cleanSeconds: 60)
         let id = UUID()
         start(controller, id: id); finish(controller, id: id)
-        // No mistakes, but a more natural way to say it is still worth showing.
-        try await eventually { controller.panelVisible }
-        try unitExpect(controller.fixes.isEmpty && controller.hasNaturalChanges && !controller.showsComparison)
-        try unitExpect(controller.toggleComparison() && controller.showsComparison)
-        try unitExpect(controller.toggleComparison() && !controller.showsComparison)
-        try unitExpect(controller.toggleComparison())
-        try unitExpect(controller.finishReview())
-        try unitExpect(!controller.panelVisible && controller.natural.isEmpty && !controller.showsComparison)
-        // Already natural: there is nothing to compare, so the shortcut passes through.
+        // No mistakes: the more natural version waits behind the shortcut.
+        try await eventually { controller.clean != nil }
+        try unitExpect(controller.clean?.hasMore == true && !controller.panelVisible)
+        try unitExpect(controller.toggleFullText())
+        try unitExpect(controller.panelVisible && controller.showsFullText && controller.clean == nil)
+        // It is all there is to show, so the same shortcut closes the window.
+        try unitExpect(controller.toggleFullText())
+        try unitExpect(!controller.panelVisible && controller.natural.isEmpty && !controller.showsFullText)
+        try unitExpect(!controller.toggleFullText())
+        // With mistakes it opens and closes under them.
         fixture.findings = [lesson]
+        let mixed = UUID()
+        start(controller, id: mixed); finish(controller, id: mixed)
+        try await eventually { controller.panelVisible }
+        try unitExpect(!controller.showsFullText)
+        try unitExpect(controller.toggleFullText() && controller.showsFullText && controller.panelVisible)
+        try unitExpect(controller.toggleFullText() && !controller.showsFullText && controller.panelVisible)
+        // Already natural: there is nothing to open, so the shortcut passes through.
         fixture.natural = [NaturalSentence(said: lesson.original, natural: lesson.original)]
         let next = UUID()
         start(controller, id: next); finish(controller, id: next)
         try await eventually { controller.panelVisible }
-        try unitExpect(!controller.hasNaturalChanges && !controller.toggleComparison())
-        await controller.shutdown()
-    }
-
-    static func sayItAgain() async throws {
-        let fixture = FeedbackFixture(), retry = RetryFixture(), gate = PipelineGate()
-        fixture.natural = rewrite
-        let controller = try await ready(fixture, retry: retry)
-        var starts = 0, allow = true
-        controller.onSayItAgain = { starts += 1; return allow }
-        // No review yet: the shortcut passes through.
-        try unitExpect(!controller.sayItAgain())
-        let id = UUID()
-        start(controller, id: id); finish(controller, id: id)
-        try await eventually { controller.panelVisible }
-        try unitExpect(controller.canSayItAgain && controller.sayItAgain())
-        try unitEqual(starts, 1)
-        // The second try records over the same review instead of replacing it.
-        let cancelled = UUID()
-        controller.updateDictation(.starting(context(cancelled), requested: nil))
-        // The review stays up while the second try is recorded, to be read aloud.
-        try unitExpect(controller.panelVisible && controller.isRetry(cancelled) && controller.hasReview)
-        try unitExpect(controller.isRecordingRetry && controller.holdsReviewForRetry)
-        controller.updateDictation(.recording(context(cancelled)))
-        try unitExpect(controller.panelVisible && controller.isRecordingRetry)
-        // Cancelled without words: the first review comes back untouched.
-        controller.updateDictation(.idle)
-        try unitExpect(controller.panelVisible && controller.retry == nil && !controller.isRetry(cancelled))
-        try unitEqual(controller.fixes.map(\.feedback), [lesson])
-        // A real second try keeps the review up and swaps in its verdict when it arrives.
-        retry.gate = gate
-        try unitExpect(controller.sayItAgain())
-        let second = UUID(), words = "Yesterday I went to the office."
-        controller.updateDictation(.starting(context(second), requested: nil))
-        controller.checkRetry(id: second, transcript: words, apiKey: "fixture")
-        controller.updateDictation(.idle)
-        // Still on screen while the verdict is worked out.
-        try unitExpect(controller.panelVisible && controller.isCheckingRetry && controller.isAnalyzing)
-        try unitExpect(!controller.isRecordingRetry && controller.holdsReviewForRetry)
-        gate.open()
-        try await eventually { !controller.isCheckingRetry }
-        try unitExpect(controller.panelVisible && !controller.isAnalyzing)
-        try unitEqual(controller.retry, RetryResult(transcript: words, outcomes: retry.outcomes))
-        try unitEqual(controller.retry?.fixed, 1)
-        try unitEqual(retry.calls.count, 1)
-        try unitExpect(retry.calls[0].first == lesson.original && retry.calls[0].second == words && retry.calls[0].fixes == 1)
-        // A second try is practice: it is never counted as a dictation.
-        try unitEqual(controller.coach.document.records.map(\.id), [id])
-        // In this state the compare shortcut flips between the second try and the natural version.
-        try unitExpect(controller.toggleComparison() && controller.showsNaturalInRetry && !controller.showsComparison)
-        // A verdict for another recording is ignored.
-        controller.checkRetry(id: UUID(), transcript: words, apiKey: "fixture")
-        try unitEqual(retry.calls.count, 1)
-        // A failed check keeps the review and says so quietly.
-        retry.gate = nil; retry.fail = true
-        try unitExpect(controller.sayItAgain())
-        let third = UUID()
-        controller.updateDictation(.starting(context(third), requested: nil))
-        controller.checkRetry(id: third, transcript: words, apiKey: "fixture")
-        controller.updateDictation(.idle)
-        try await eventually { !controller.isCheckingRetry }
-        try unitExpect(controller.panelVisible && controller.status != nil && controller.hasReview)
-        // When a recording cannot start, the shortcut is still consumed and nothing is left armed.
-        allow = false
-        try unitExpect(controller.sayItAgain())
-        let fresh = UUID()
-        controller.updateDictation(.starting(context(fresh), requested: nil))
-        // An ordinary dictation still hides the review.
-        try unitExpect(!controller.isRetry(fresh) && !controller.panelVisible && !controller.isRecordingRetry)
-        // An ordinary dictation discards the second-try state.
-        try unitExpect(controller.retry == nil)
-        controller.updateDictation(.idle)
+        try unitExpect(!controller.hasNaturalChanges && !controller.toggleFullText())
         await controller.shutdown()
     }
 
@@ -413,27 +378,6 @@ enum FeedbackChecks {
         try unitEqual(input["habits"] as? [[String: String]], [["id": hint.id, "title": hint.title, "rule": hint.rule]])
     }
 
-    static func alternativesValidation() throws {
-        let options = [SpokenAlternative(wording: "I visited the office yesterday.", explanation: "more concise"),
-                       SpokenAlternative(wording: "I was at the office yesterday.", explanation: "about where you were")]
-        let paired = EnglishFeedback(kind: .grammar, original: lesson.original, suggestion: lesson.suggestion,
-            explanation: lesson.explanation, practicePrompt: lesson.practicePrompt, alternatives: options)
-        try unitEqual(try FeedbackClient.parse(reply(corrections: [wire(paired)]), transcript: lesson.original).feedback, [paired])
-        // Awkward phrasing may offer alternatives too; recognition checks never do.
-        func with(_ kind: FeedbackKind, _ alternatives: [SpokenAlternative]) -> EnglishFeedback {
-            EnglishFeedback(kind: kind, original: lesson.original, suggestion: lesson.suggestion,
-                explanation: lesson.explanation, practicePrompt: kind == .transcriptionIssue ? "" : lesson.practicePrompt,
-                alternatives: alternatives)
-        }
-        try unitExpect(with(.phrasing, options).isValid)
-        try unitExpect(!with(.transcriptionIssue, options).isValid)
-        let extra = (0..<2).map { SpokenAlternative(wording: "Option \($0).", explanation: "shorter") }
-        for invalid in [[SpokenAlternative(wording: "", explanation: "")], [options[0], options[0]], options + extra,
-                        [SpokenAlternative(wording: lesson.suggestion, explanation: "the same")]] {
-            try unitExpect(!with(.grammar, invalid).isValid)
-        }
-    }
-
     static func multipleResponseContract() throws {
         let sameSentence = EnglishFeedback(kind: .grammar, original: lesson.original,
             suggestion: "Yesterday, I went into the office.", explanation: "A separate fixture correction.",
@@ -509,6 +453,82 @@ enum FeedbackChecks {
         try unitEqual(whole.better, [.init(text: "once", changed: true)])
     }
 
+    static func phraseDiffFindsTheEdit() throws {
+        func edits(_ said: String, _ better: String) -> [[String]] {
+            let diff = PhraseDiff(said: said, better: better)
+            return diff.changes.map { [diff.said[$0.said].joined(separator: " "), diff.better[$0.better].joined(separator: " ")] }
+        }
+        try unitEqual(edits("How we can avoid", "How can we avoid"), [["we can", "can we"]]) // One swap, not two edits.
+        try unitEqual(edits("We use hash map", "We use a hash map"), [["", "a"]])
+        try unitEqual(edits("discussed about the change", "discussed the change"), [["about", ""]])
+        try unitEqual(edits("one time", "once"), [["one time", "once"]])
+        try unitEqual(edits("if total is different than target", "if the total doesn't match the target"),
+                      [["", "the"], ["is different than", "doesn't match the"]])
+        // Case, apostrophes and the punctuation around an excerpt are never shown as a change.
+        try unitEqual(edits("We’ve saw it,", "we've seen it."), [["saw", "seen"]])
+        try unitEqual(PhraseDiff(said: "two index.", better: "two indices.").better, ["two", "indices"])
+        // Edits all over the phrase are a rewrite: one change, not confetti.
+        try unitEqual(edits("a b c d e f g h i", "a X c Y e Z g W i").count, 1)
+        // Words that only change place stay the same words.
+        let swap = PhraseDiff(said: "what is the problem", better: "what the problem is")
+        try unitEqual(swap.origin, [0, 2, 3, 1])
+        try unitEqual(PhraseDiff(said: "", better: "a word").changes.count, 1)
+    }
+
+    static func phraseLayoutReadsAtAGlance() throws {
+        // Half the type size a character makes the arithmetic visible.
+        func measure(_ text: String, _ size: CGFloat) -> CGFloat { CGFloat(text.count) * size / 2 }
+        func layout(_ said: String, _ better: String, width: CGFloat = 392, size: CGFloat = 30) -> PhraseLayout {
+            PhraseLayout(PhraseDiff(said: said, better: better), textSize: size, width: width, measure: measure)
+        }
+        let swap = layout("How we can avoid", "How can we avoid")
+        try unitEqual(swap.words.map(\.text), ["How", "can", "we", "avoid"])
+        try unitEqual(swap.marks.map(\.words), [1..<3])
+        try unitEqual(swap.notes.map(\.text), ["we can"])
+        try unitExpect(swap.notes[0].struck && swap.words.allSatisfy { $0.from != nil })
+        try unitExpect(swap.notes[0].origin.y < swap.words[0].to.y) // What was said sits above.
+        // A missing word says so, and drops in without having been anywhere before.
+        let added = layout("We use hash map", "We use a hash map")
+        try unitEqual(added.notes.map(\.text), [PhraseLayout.missing])
+        try unitExpect(!added.notes[0].struck && added.words[2].from == nil && added.ghosts.isEmpty)
+        // With a word gone there is nothing new to light up, so its neighbours close the gap in lime.
+        let dropped = layout("discussed about the change", "discussed the change")
+        try unitEqual(dropped.marks.map(\.words), [0..<2])
+        // Everything stays inside, however long, and only lines with a note make room for one.
+        let long = layout("It depends of the size of input that we receive", "It depends on the size of the input we get", size: 22)
+        try unitExpect(Set(long.words.map(\.to.y)).count > 1)
+        for word in long.words { try unitExpect(word.to.x >= 0 && word.to.x + word.width <= 392) }
+        for note in long.notes { try unitExpect(note.origin.x >= 0 && note.origin.x + note.width <= 392) }
+        let tail = layout("We discussed about the change that we made to the login page", "We discussed the change that we made to the login page", size: 22)
+        try unitEqual(Set(tail.words.map(\.to.y)).count, 2)
+        try unitExpect(tail.size.height < 2 * (PhraseLayout.noteHeight + tail.lineHeight))
+        // One size for the whole review: as large as the longest phrase allows.
+        let short = PhraseDiff(said: "one time", better: "once")
+        let wide = PhraseDiff(said: "I don't know what is the problem", better: "I don't know what the problem is")
+        let alone = PhraseLayout.textSize(for: [short], width: 392, measure: measure)
+        let together = PhraseLayout.textSize(for: [short, wide], width: 392, measure: measure)
+        try unitExpect(alone == 30 && together < alone)
+    }
+
+    static func phraseTimingEndsInPlace() throws {
+        try unitEqual(PhraseTiming(at: -1), .start)
+        try unitEqual(PhraseTiming(at: PhraseTiming.total), .done)
+        // First the mistake is seen as it was said, then blamed, then put right, then marked.
+        let reading = PhraseTiming(at: PhraseTiming.read)
+        try unitExpect(reading.arrived == 1 && reading.blamed == 0 && reading.moved == 0)
+        let blamed = PhraseTiming(at: PhraseTiming.read + PhraseTiming.blame)
+        try unitExpect(blamed.blamed == 1 && blamed.moved == 0 && blamed.marked == 0)
+        // Three mistakes are done within three seconds, and nothing jumps on the way.
+        try unitExpect(2 * PhraseTiming.stride + PhraseTiming.total < 3)
+        var last = PhraseTiming.start
+        for step in 0...200 {
+            let next = PhraseTiming(at: Double(step) / 200 * PhraseTiming.total)
+            try unitExpect(abs(next.moved - last.moved) < 0.1 && next.marked >= last.marked && next.moved < 1.1)
+            last = next
+        }
+        try unitEqual(last, .done)
+    }
+
     /// A model reply in the feedback wire format.
     static func reply(corrections: [[String: Any]] = [], misheard: [[String: String]] = [],
                       natural: [[String: String]] = [], used: [String]? = nil, finish: String = "stop") throws -> Data {
@@ -521,7 +541,6 @@ enum FeedbackChecks {
 
     static func wire(_ feedback: EnglishFeedback, kind: String = "mistake") -> [String: Any] {
         ["said": feedback.original, "better": feedback.suggestion, "why": feedback.explanation, "kind": kind,
-         "alternatives": feedback.alternatives.map { ["wording": $0.wording, "difference": $0.explanation] },
          "focus": feedback.focus?.rawValue ?? NSNull()]
     }
 
@@ -546,9 +565,8 @@ enum FeedbackChecks {
     }
     /// An enabled controller whose coach has finished loading.
     static func ready(_ fixture: FeedbackFixture, coach: MemoryCoach? = nil,
-                      retry: RetryFixture? = nil) async throws -> FeedbackController {
-        let controller = FeedbackController(client: fixture, coachStore: coach ?? MemoryCoach(),
-                                            retryClient: retry ?? RetryFixture())
+                      cleanSeconds: Double = 2.6) async throws -> FeedbackController {
+        let controller = FeedbackController(client: fixture, coachStore: coach ?? MemoryCoach(), cleanSeconds: cleanSeconds)
         controller.setEnabled(true)
         try await eventually { controller.coach.ready }
         return controller
@@ -600,19 +618,14 @@ enum FeedbackChecks {
     static func noiseAndDuplicateFiltering() throws {
         let punctuation = EnglishFeedback(kind: .grammar, original: "I went home", suggestion: "I went home.",
             explanation: "Add punctuation.", practicePrompt: "")
-        let alternative = SpokenAlternative(wording: "I went to the office yesterday.", explanation: "Another sentence order.")
-        let paired = EnglishFeedback(kind: .grammar, original: lesson.original, suggestion: lesson.suggestion,
-            explanation: lesson.explanation, practicePrompt: lesson.practicePrompt, alternative: alternative)
-        let duplicate = EnglishFeedback(kind: .phrasing, original: paired.original, suggestion: alternative.wording,
-            explanation: alternative.explanation, practicePrompt: lesson.practicePrompt)
         let mislabeled = EnglishFeedback(kind: .phrasing, original: lesson.original, suggestion: lesson.suggestion,
             explanation: lesson.explanation, practicePrompt: lesson.practicePrompt)
-        let result = try EnglishFeedback.validated([punctuation, duplicate, mislabeled, paired],
+        let result = try EnglishFeedback.validated([punctuation, mislabeled, lesson],
                                                    for: "I went home " + lesson.original)
-        try unitEqual(result, [paired])
+        try unitEqual(result, [lesson])
         let uncertain = EnglishFeedback(kind: .transcriptionIssue, original: lesson.original, suggestion: lesson.suggestion,
             explanation: "Check this against what you said.", practicePrompt: "")
-        try unitEqual(try EnglishFeedback.validated([paired, uncertain, mislabeled], for: lesson.original), [uncertain])
+        try unitEqual(try EnglishFeedback.validated([lesson, uncertain, mislabeled], for: lesson.original), [uncertain])
         let wrongFocus = EnglishFeedback(kind: .grammar, original: lesson.original, suggestion: lesson.suggestion,
             explanation: lesson.explanation, practicePrompt: lesson.practicePrompt, focus: .politeRequests)
         try unitExpect(!wrongFocus.isValid) // A mistake only carries a grammar category.
@@ -625,18 +638,20 @@ enum FeedbackChecks {
         ("feedback: delivery gates the review, the coach and the focus tag", deliveryGatesReviewAndCoach),
         ("feedback: clean dictations count and unreadable ones do not", cleanAndUnreadableDictations),
         ("feedback: fixes stay in model order, apart from recognition issues", fixesKeepModelOrder),
-        ("feedback: recognition-only reviews have nothing to try again", recognitionOnlyReview),
-        ("feedback: natural-only reviews and the comparison toggle", naturalOnlyReviewAndComparison),
-        ("feedback: say it again keeps the review, checks it and is never counted", sayItAgain),
+        ("feedback: clean dictations show good news that leaves by itself", cleanDictationsOnlyShowGoodNews),
+        ("feedback: good news names the habit that improved", goodNewsNamesTheHabitThatImproved),
+        ("feedback: the full text opens from the review and the good news", fullTextOpensFromTheReviewAndTheGoodNews),
         ("feedback: stale results, disabling and shutdown", staleResultsAndCancellation),
         ("feedback: old results cannot interrupt a new recording", oldFeedbackDoesNotInterruptNewRecording),
         ("feedback: silence, analysis failures and recovery", analysisFailuresAndRecovery),
         ("feedback: habit tags, used habits and the habits sent", { try habitTagsAndUsed() }),
-        ("feedback: alternatives and their validation", { try alternativesValidation() }),
-        ("feedback: cosmetic noise and duplicate optional alternatives", { try noiseAndDuplicateFiltering() }),
+        ("feedback: cosmetic noise and duplicates", { try noiseAndDuplicateFiltering() }),
         ("feedback: ranked, capped corrections and multiple fixes per sentence", { try multipleResponseContract() }),
         ("feedback: natural version, misheard words and focus labels", { try naturalVersionAndRecognition() }),
         ("feedback: changed words marked on both sides of a fix", { try pairTextMarksChangedWords() }),
+        ("feedback: what goes, what comes and what moves in a fix", { try phraseDiffFindsTheEdit() }),
+        ("feedback: a fix is laid out to be read at a glance", { try phraseLayoutReadsAtAGlance() }),
+        ("feedback: a fix plays in order and ends exactly in place", { try phraseTimingEndsInPlace() }),
         ("feedback: untrusted input and structured output validation", { try structuredContract() }),
     ]
 }
@@ -648,18 +663,20 @@ final class FeedbackTests: XCTestCase {
     func testDeliveryGates() async throws { try await FeedbackChecks.deliveryGatesReviewAndCoach() }
     func testCleanAndUnreadable() async throws { try await FeedbackChecks.cleanAndUnreadableDictations() }
     func testFixesKeepModelOrder() async throws { try await FeedbackChecks.fixesKeepModelOrder() }
-    func testRecognitionOnlyReview() async throws { try await FeedbackChecks.recognitionOnlyReview() }
-    func testNaturalOnlyReview() async throws { try await FeedbackChecks.naturalOnlyReviewAndComparison() }
-    func testSayItAgain() async throws { try await FeedbackChecks.sayItAgain() }
+    func testCleanDictations() async throws { try await FeedbackChecks.cleanDictationsOnlyShowGoodNews() }
+    func testGoodNewsHabit() async throws { try await FeedbackChecks.goodNewsNamesTheHabitThatImproved() }
+    func testFullText() async throws { try await FeedbackChecks.fullTextOpensFromTheReviewAndTheGoodNews() }
     func testStaleAndCancelled() async throws { try await FeedbackChecks.staleResultsAndCancellation() }
     func testOldFeedback() async throws { try await FeedbackChecks.oldFeedbackDoesNotInterruptNewRecording() }
     func testFailures() async throws { try await FeedbackChecks.analysisFailuresAndRecovery() }
     @MainActor func testHabitTags() throws { try FeedbackChecks.habitTagsAndUsed() }
-    @MainActor func testAlternatives() throws { try FeedbackChecks.alternativesValidation() }
     @MainActor func testNoiseFiltering() throws { try FeedbackChecks.noiseAndDuplicateFiltering() }
     @MainActor func testMultipleResponseContract() throws { try FeedbackChecks.multipleResponseContract() }
     @MainActor func testNaturalVersion() throws { try FeedbackChecks.naturalVersionAndRecognition() }
     @MainActor func testPairText() throws { try FeedbackChecks.pairTextMarksChangedWords() }
+    @MainActor func testPhraseDiff() throws { try FeedbackChecks.phraseDiffFindsTheEdit() }
+    @MainActor func testPhraseLayout() throws { try FeedbackChecks.phraseLayoutReadsAtAGlance() }
+    @MainActor func testPhraseTiming() throws { try FeedbackChecks.phraseTimingEndsInPlace() }
     @MainActor func testContract() throws { try FeedbackChecks.structuredContract() }
 }
 #endif

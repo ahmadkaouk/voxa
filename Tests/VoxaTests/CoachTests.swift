@@ -225,41 +225,10 @@ enum CoachChecks {
         return try JSONSerialization.jsonObject(with: Data(messages[1]["content"]!.utf8)) as! [String: Any]
     }
 
-    static func secondTryContract() throws {
-        let fix = FeedbackChecks.lesson, second = "Yesterday I went to office."
-        let sent = try input(RetryClient.requestBody(first: fix.original, fixes: [fix], second: second))
-        try unitEqual(Set(sent.keys), ["first", "second", "fixes"])
-        try unitEqual(sent["fixes"] as? [[String: String]], [["said": fix.original, "better": fix.suggestion]])
-        func result(_ status: String, _ evidence: Any, _ better: Any) -> [String: Any] {
-            ["status": status, "evidence": evidence, "better": better]
-        }
-        func parse(_ results: [[String: Any]], fixes: Int) throws -> [RetryOutcome] {
-            try RetryClient.parse(reply(["results": results]), fixes: fixes, second: second).outcomes
-        }
-        try unitEqual(try parse([result("fixed", "I went", NSNull()), result("still", "to office", "to the office"),
-                                 result("skipped", "to office", "anything")], fixes: 3),
-                      [RetryOutcome(status: .fixed, evidence: "I went", better: nil),
-                       RetryOutcome(status: .still, evidence: "to office", better: "to the office"),
-                       RetryOutcome(status: .skipped, evidence: nil, better: nil)])
-        // Words that were never said are dropped; the verdict stays.
-        try unitEqual(try parse([result("fixed", "I walked", "ignored"), result("still", "at office", "at the office"),
-                                 result("still", "to office", "to office.")], fixes: 3),
-                      [RetryOutcome(status: .fixed, evidence: nil, better: nil),
-                       RetryOutcome(status: .still, evidence: nil, better: nil),
-                       RetryOutcome(status: .still, evidence: "to office", better: nil)])
-        // One verdict per fix, or none at all.
-        do { _ = try parse([result("fixed", NSNull(), NSNull())], fixes: 2); try unitExpect(false) }
-        catch let error as FeedbackError { try unitEqual(error, .invalidResponse) }
-        let outcome = RetryResult(transcript: second, outcomes: try parse([result("fixed", "I went", NSNull()),
-            result("still", "to office", "to the office"), result("skipped", NSNull(), NSNull())], fixes: 3))
-        try unitExpect(outcome.fixed == 1 && outcome.judged == 2)
-    }
-
     static let all: [(String, @MainActor () async throws -> Void)] = [
         ("coach: habits, focus, clean runs and retirement", { try habitsFocusAndRetirement() }),
         ("coach: weekly rates, time spoken and per-habit trends", { try progressRatesAndTrends() }),
         ("coach: storage, failed writes, corruption and privacy", storageRecoveryAndPrivacy),
-        ("coach: second-try request and verdict validation", { try secondTryContract() }),
     ]
 }
 
@@ -268,7 +237,6 @@ final class CoachTests: XCTestCase {
     @MainActor func testHabits() throws { try CoachChecks.habitsFocusAndRetirement() }
     @MainActor func testProgress() throws { try CoachChecks.progressRatesAndTrends() }
     @MainActor func testStorage() async throws { try await CoachChecks.storageRecoveryAndPrivacy() }
-    @MainActor func testSecondTry() throws { try CoachChecks.secondTryContract() }
 }
 #endif
 #endif

@@ -54,13 +54,8 @@ final class AppController: ObservableObject {
         mistralKeychain = Keychain(provider: .mistral)
         anthropicKeychain = Keychain(provider: .anthropic)
         session.onFeedbackTranscript = { [weak self] id, text, key, context in
-            guard let self else { return }
-            if self.feedback.isRetry(id) { self.feedback.checkRetry(id: id, transcript: text, apiKey: key) }
-            else { self.feedback.analyze(id: id, transcript: text, apiKey: key, context: context) }
+            self?.feedback.analyze(id: id, transcript: text, apiKey: key, context: context)
         }
-        feedback.onSayItAgain = { [weak self] in self?.startQuietRecording() ?? false }
-        feedback.onStopRetry = { [weak self] in self?.session.stop() }
-        feedback.onCancelRetry = { [weak self] in _ = self?.session.cancel() }
         session.onDeliveryFinished = { [weak self] id in self?.feedback.deliveryFinished(id: id) }
         _ = overlay // Start observing feedback before any analysis can finish.
         feedback.objectWillChange.sink { [weak self] in self?.objectWillChange.send() }.store(in: &subscriptions)
@@ -74,11 +69,7 @@ final class AppController: ObservableObject {
         }
         hotkeys.onCompareFeedback = { [weak self] in
             guard let self, self.isReady, !self.closing, !self.capturingHotkey else { return false }
-            return self.feedback.toggleComparison()
-        }
-        hotkeys.onRetryFeedback = { [weak self] in
-            guard let self, self.isReady, !self.closing, !self.capturingHotkey else { return false }
-            return self.feedback.sayItAgain()
+            return self.feedback.toggleFullText()
         }
         hotkeys.onCancelDictation = { [weak self] in
             guard let self, self.isReady, !self.closing, !self.capturingHotkey else { return false }
@@ -152,9 +143,6 @@ final class AppController: ObservableObject {
     var cancelHotkey: HotkeyOption { HotkeyOption.fromRawOrDefault(preferences.cancelHotkey, fallback: .defaultCancel) }
     var compareFeedbackHotkey: HotkeyOption {
         HotkeyOption.fromRawOrDefault(preferences.compareFeedbackHotkey, fallback: .defaultCompareFeedback)
-    }
-    var retryFeedbackHotkey: HotkeyOption {
-        HotkeyOption.fromRawOrDefault(preferences.retryFeedbackHotkey, fallback: .defaultRetryFeedback)
     }
     var model: ModelOption { session.settings.model }
     var outputMode: OutputModeOption { session.settings.outputMode }
@@ -294,7 +282,6 @@ final class AppController: ObservableObject {
             let hotkeysChanged = next.toggleHotkey != preferences.toggleHotkey || next.finishAndSubmitHotkey != preferences.finishAndSubmitHotkey
                 || next.saveFeedbackHotkey != preferences.saveFeedbackHotkey || next.cancelHotkey != preferences.cancelHotkey
                 || next.compareFeedbackHotkey != preferences.compareFeedbackHotkey
-                || next.retryFeedbackHotkey != preferences.retryFeedbackHotkey
             if !next.automaticContextEnabled || next.contextExcludedApps != preferences.contextExcludedApps {
                 feedback.contextPreferencesChanged()
             }
@@ -312,16 +299,14 @@ final class AppController: ObservableObject {
     }
     private func updateHotkeyBindings() {
         hotkeys.updateBindings(toggle: toggleHotkey, finishAndSubmit: finishAndSubmitHotkey,
-                               saveFeedback: saveFeedbackHotkey, cancel: cancelHotkey, compareFeedback: compareFeedbackHotkey,
-                               retryFeedback: retryFeedbackHotkey)
-        feedback.updateShortcuts(save: saveFeedbackHotkey, cancel: cancelHotkey, compare: compareFeedbackHotkey,
-                                 retry: retryFeedbackHotkey)
+                               saveFeedback: saveFeedbackHotkey, cancel: cancelHotkey, compareFeedback: compareFeedbackHotkey)
+        feedback.updateShortcuts(save: saveFeedbackHotkey, cancel: cancelHotkey, compare: compareFeedbackHotkey)
     }
 
     private func acceptsShortcut(_ value: HotkeyOption, replacing title: String) -> Bool {
         let bindings = [("Start / Stop", toggleHotkey), ("Finish & Send", finishAndSubmitHotkey),
                         ("Done", saveFeedbackHotkey), ("Cancel / Close", cancelHotkey),
-                        ("Compare", compareFeedbackHotkey), ("Say it again", retryFeedbackHotkey)]
+                        ("Full text", compareFeedbackHotkey)]
         if let conflict = bindings.first(where: { $0.0 != title && value.overlaps($0.1) }) {
             settingsError = "Choose a shortcut that doesn’t overlap \(conflict.0)."; return false
         }
@@ -355,17 +340,10 @@ final class AppController: ObservableObject {
     }
     func setCompareFeedbackHotkey(_ value: HotkeyOption) {
         guard value.isValidForSubmit else {
-            settingsError = "Compare needs one key plus a modifier, such as Command + D."; return
+            settingsError = "Full text needs one key plus a modifier, such as Command + D."; return
         }
-        guard acceptsShortcut(value, replacing: "Compare") else { return }
+        guard acceptsShortcut(value, replacing: "Full text") else { return }
         update { $0.compareFeedbackHotkey = value.persistedValue }
-    }
-    func setRetryFeedbackHotkey(_ value: HotkeyOption) {
-        guard value.isValidForSubmit else {
-            settingsError = "Say it again needs one key plus a modifier, such as Command + R."; return
-        }
-        guard acceptsShortcut(value, replacing: "Say it again") else { return }
-        update { $0.retryFeedbackHotkey = value.persistedValue }
     }
     func setModel(_ value: ModelOption) { update(duringDictation: true) { $0.model = value.rawValue } }
     func setOutputMode(_ value: OutputModeOption) { update(duringDictation: true) { $0.outputMode = value.rawValue } }

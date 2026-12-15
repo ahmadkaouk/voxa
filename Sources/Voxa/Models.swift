@@ -6,7 +6,7 @@ enum RecordingOrigin {
 }
 
 /// A service Voxa keeps an API key for. OpenAI and Mistral transcribe; OpenAI or Anthropic (Claude)
-/// handle English feedback and Say it again, whichever `FeedbackService` is chosen.
+/// handle English feedback, whichever `FeedbackService` is chosen.
 enum TranscriptionProvider: String, CaseIterable, Identifiable, Sendable {
     case openAI, mistral, anthropic
 
@@ -27,7 +27,7 @@ enum TranscriptionProvider: String, CaseIterable, Identifiable, Sendable {
     }
 }
 
-/// Who writes English feedback, and checks a second try.
+/// Who writes English feedback.
 enum FeedbackService: String, CaseIterable, Identifiable, Sendable {
     case openAI = "openai"
     case anthropic

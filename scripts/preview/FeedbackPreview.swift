@@ -7,13 +7,6 @@ private struct PreviewFeedback: FeedbackAnalyzing {
                  context: FeedbackTextContext?) async throws -> FeedbackAnalysis { result }
 }
 
-private struct PreviewRetry: RetryChecking {
-    let outcomes: [RetryOutcome]
-    func check(first: String, fixes: [EnglishFeedback], second: String, apiKey: String) async throws -> RetryResult {
-        RetryResult(transcript: second, outcomes: outcomes)
-    }
-}
-
 /// Renders the coach's shipping views with synthetic fixtures. No microphone, credentials,
 /// network or user history.
 @main
@@ -93,41 +86,40 @@ private enum FeedbackPreview {
         return document
     }
 
-    static let transcript = "How we can avoid the second loop? We use hash map to store each value. We've saw that every lookup takes constant time, so we go through the array one time. Then we cash the value."
-    static let second = "How can we avoid the second loop? We keep each value in hash map. We've seen that every lookup takes constant time, so we go through the array once."
-
-    static var analysis: FeedbackAnalysis {
-        func fix(_ said: String, _ better: String, _ why: String, kind: FeedbackKind = .grammar,
-                 focus: LearningFocus? = nil, habit: HabitTag? = nil, alternatives: [SpokenAlternative] = []) -> EnglishFeedback {
-            EnglishFeedback(kind: kind, original: said, suggestion: better, explanation: why,
-                            practicePrompt: "Say a new sentence with it.", alternatives: alternatives, focus: focus, habit: habit)
-        }
-        return FeedbackAnalysis(feedback: [
-            fix("How we can avoid", "How can we avoid", "In a question, can comes before we.", focus: .questionOrder,
-                habit: HabitTag(id: questions, title: "Word order in questions", rule: ""),
-                alternatives: [SpokenAlternative(wording: "Is there a way to avoid", explanation: "softer")]),
-            fix("We use hash map", "We use a hash map", "One of many hash maps, so say a.", focus: .articles,
-                habit: HabitTag(id: articles, title: "Missing a / the", rule: "")),
-            fix("We've saw", "We've seen", "After have, use seen, not saw.", focus: .verbForm),
-            fix("one time", "once", "Once is the natural way to say one time.", kind: .phrasing),
-            fix("every lookup takes", "each lookup takes", "Each fits better when you mean one at a time.", kind: .phrasing),
+    static func fix(_ said: String, _ better: String, _ why: String, kind: FeedbackKind = .grammar,
+                    habit: String? = nil) -> EnglishFeedback {
+        EnglishFeedback(kind: kind, original: said, suggestion: better, explanation: why, practicePrompt: "",
+                        habit: habit.map { HabitTag(id: $0, title: $0, rule: "") })
+    }
+    static func result(_ fixes: [EnglishFeedback], _ natural: [(String, String)], used: [String] = []) -> FeedbackAnalysis {
+        FeedbackAnalysis(feedback: fixes, natural: natural.map { NaturalSentence(said: $0.0, natural: $0.1) }, used: used)
+    }
+    /// What was said is the first half of each natural pair, joined.
+    static let reviews: [(name: String, analysis: FeedbackAnalysis)] = [
+        ("one", result([fix("How we can avoid", "How can we avoid", "In a question, can comes before we.", habit: questions)],
+                       [("How we can avoid the second loop?", "How can we avoid the second loop?")])),
+        ("two", result([fix("discussed about the change", "discussed the change", "Discuss already means talk about."),
+                        fix("We've saw", "We've seen", "After have, say seen.")],
+                       [("We discussed about the change.", "We discussed the change."), ("We've saw it works.", "We've seen that it works.")])),
+        ("long", result([
+            fix("I don't know what is the problem", "I don't know what the problem is", "After I don't know, keep the normal order.", habit: "questions-inside-a-sentence"),
+            fix("We use hash map", "We use a hash map", "One of many hash maps, so say a.", habit: articles),
+            fix("one time", "once", "Once is the natural way to say it.", kind: .phrasing),
+            fix("two request", "two requests", "Two or more: add s."),
             EnglishFeedback(kind: .transcriptionIssue, original: "cash the value", suggestion: "cache the value",
                             explanation: FeedbackClient.misheardExplanation, practicePrompt: ""),
-        ], natural: [
-            NaturalSentence(said: "How we can avoid the second loop?", natural: "How can we avoid the second loop?"),
-            NaturalSentence(said: "We use hash map to store each value.", natural: "We store each value in a hash map."),
-            NaturalSentence(said: "We've saw that every lookup takes constant time, so we go through the array one time.",
-                            natural: "Since every lookup takes constant time, we only go through the array once."),
-            NaturalSentence(said: "Then we cash the value.", natural: "Then we cache the value."),
-        ])
-    }
-
-    static let outcomes = [
-        RetryOutcome(status: .fixed, evidence: "How can we avoid", better: nil),
-        RetryOutcome(status: .still, evidence: "each value in hash map", better: "each value in a hash map"),
-        RetryOutcome(status: .fixed, evidence: "We've seen", better: nil),
-        RetryOutcome(status: .fixed, evidence: "once", better: nil),
-        RetryOutcome(status: .skipped, evidence: nil, better: nil),
+        ], [("I don't know what is the problem here.", "I don't know what the problem is here."),
+            ("We use hash map to store each value, and every lookup is fast.", "We store each value in a hash map, so every lookup is fast."),
+            ("Then we go through the array one time.", "Then we only go through the array once."),
+            ("It looks good to me.", "It looks good to me."),
+            ("The page makes two request and then we cash the value.", "The page makes two requests, then we cache the value.")])),
+        ("wide", result([fix("if total is different than target", "if the total doesn't match the target", "Doesn't match is the natural way to say it.", kind: .phrasing),
+                         fix("It depends of the size of input that we receive", "It depends on the size of the input we get", "Depend goes with on.")],
+                        [("So if total is different than target, we stop.", "So if the total doesn't match the target, we stop."),
+                         ("It depends of the size of input that we receive.", "It depends on the size of the input we get.")])),
+        ("clean", result([], [("It looks good to me.", "It looks good to me.")])),
+        ("clean-habit", result([], [("How can we test it?", "How can we test it?")], used: [questions])),
+        ("clean-text", result([], [("If I change this, I will have an element that is smaller.", "If I change this, I get a smaller element.")])),
     ]
 
     // MARK: Screens
@@ -135,13 +127,9 @@ private enum FeedbackPreview {
     @MainActor static func run() async throws {
         let now = Date()
         try await dictation(now: now)
+        try await reviewWindows(now: now)
         for scheme in [ColorScheme.light, .dark] {
             let suffix = scheme == .dark ? "-dark" : ""
-            let review = try await review(now: now)
-            try await render(FeedbackReviewView(controller: review), name: "review" + suffix, scheme: scheme)
-            try await sayItAgain(review)
-            try await render(FeedbackReviewView(controller: review), name: "review-second-try" + suffix, scheme: scheme)
-
             let coach = Coach(store: VolatileCoachStore(document(now: now)))
             for _ in 0..<200 where !coach.ready { try await Task.sleep(nanoseconds: 5_000_000) }
             for tab in CoachTab.allCases {
@@ -222,32 +210,48 @@ private enum FeedbackPreview {
         try await shot("done", model(), .completion)
     }
 
-    @MainActor static func review(now: Date) async throws -> FeedbackController {
+    @MainActor static func review(_ analysis: FeedbackAnalysis, now: Date) async throws -> FeedbackController {
         let controller = FeedbackController(client: PreviewFeedback(result: analysis),
-                                            coachStore: VolatileCoachStore(document(now: now)),
-                                            retryClient: PreviewRetry(outcomes: outcomes))
+                                            coachStore: VolatileCoachStore(document(now: now)), cleanSeconds: 60)
         for _ in 0..<200 where !controller.coach.ready { try await Task.sleep(nanoseconds: 5_000_000) }
         controller.setEnabled(true)
-        controller.onSayItAgain = { true }
         let id = UUID()
         controller.updateDictation(.starting(.init(id: id, origin: .manual, settings: .init()), requested: nil))
-        controller.analyze(id: id, transcript: transcript, apiKey: "synthetic-preview")
+        controller.analyze(id: id, transcript: analysis.natural.map(\.said).joined(separator: " "), apiKey: "synthetic-preview")
         controller.deliveryFinished(id: id); controller.updateDictation(.idle)
         for _ in 0..<200 where controller.isAnalyzing { try await Task.sleep(nanoseconds: 5_000_000) }
-        guard controller.panelVisible else { throw FeedbackError.invalidResponse }
+        guard controller.panelVisible || controller.clean != nil else { throw FeedbackError.invalidResponse }
         return controller
     }
 
-    @MainActor static func sayItAgain(_ controller: FeedbackController) async throws {
-        guard controller.sayItAgain() else { throw FeedbackError.invalidResponse }
-        let id = UUID()
-        controller.updateDictation(.starting(.init(id: id, origin: .manual, settings: .init()), requested: nil))
-        controller.updateDictation(.recording(.init(id: id, origin: .manual, settings: .init())))
-        try await render(FeedbackReviewView(controller: controller), name: "review-recording-second-try", scheme: .light)
-        controller.checkRetry(id: id, transcript: second, apiKey: "synthetic-preview")
-        controller.updateDictation(.idle)
-        for _ in 0..<200 where controller.isCheckingRetry { try await Task.sleep(nanoseconds: 5_000_000) }
-        guard controller.panelVisible, controller.retry != nil else { throw FeedbackError.invalidResponse }
+    /// The review and the good-news pill in the shipping window, on a light and a dark desktop.
+    @MainActor static func reviewWindows(now: Date) async throws {
+        for (name, analysis) in reviews {
+            let controller = try await review(analysis, now: now)
+            try await stage(controller, name: "review-" + name)
+            guard controller.hasNaturalChanges, controller.toggleFullText() else { continue }
+            try await stage(controller, name: "review-" + name + "-full-text")
+        }
+    }
+
+    @MainActor static func stage(_ controller: FeedbackController, name: String) async throws {
+        let model = ActivityOverlayModel()
+        let state: IslandPresentation = controller.panelVisible ? .feedback : .clean
+        model.review = ReviewContent(controller); model.clean = controller.clean
+        let view = DictationWindowView(activity: model, presentation: state, maximumHeight: 640, settled: true,
+                                       onReviewHeight: { model.reviewHeight = $0 }).padding(24)
+        // Measure first; the picture is then taken at its final size.
+        let hosting = NSHostingView(rootView: view)
+        let window = NSWindow(contentRect: NSRect(x: 0, y: 0, width: 520, height: 720), styleMask: [.borderless], backing: .buffered, defer: false)
+        window.isReleasedWhenClosed = false; window.contentView = hosting; window.orderBack(nil)
+        for _ in 0..<200 where state == .feedback && model.reviewHeight == nil { try await Task.sleep(nanoseconds: 5_000_000) }
+        try await Task.sleep(nanoseconds: 200_000_000)
+        window.orderOut(nil); window.close()
+        guard let size = model.layout(for: state)?.size else { throw FeedbackError.invalidResponse }
+        for dark in [false, true] {
+            try await render(view.frame(width: size.width + 48, height: size.height + 48).background(Color(white: dark ? 0.2 : 0.86)),
+                             name: name + (dark ? "-dark" : ""), scheme: dark ? .dark : .light)
+        }
     }
 
     @discardableResult @MainActor

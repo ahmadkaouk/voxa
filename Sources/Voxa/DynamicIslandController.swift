@@ -31,6 +31,7 @@ final class DynamicIslandController {
     private static let smallKey = "VoxaDictationSmall.v1"
     /// The dictation layout the window is at, or on its way to while `settling`.
     private var layout: DictationLayout?
+    private var measuredReview: CGFloat?
     private var settling: Task<Void, Never>?
     private var leaving: Task<Void, Never>?
 
@@ -139,8 +140,8 @@ final class DynamicIslandController {
     private var presentation: IslandPresentation {
         guard !closed, !suspended else { return .hidden }
         return IslandPresentation.resolve(activity: model.phase.islandActivity,
-            feedbackVisible: feedback.panelVisible, awaitingFeedback: model.awaitingFeedback,
-            isAnalyzing: feedback.isAnalyzing, reviewHeld: feedback.holdsReviewForRetry)
+            feedbackVisible: feedback.panelVisible, cleanVisible: feedback.clean != nil,
+            awaitingFeedback: model.awaitingFeedback, isAnalyzing: feedback.isAnalyzing)
     }
 
     private func scheduleUpdate() {
@@ -159,31 +160,33 @@ final class DynamicIslandController {
             leave()
             return
         }
-        if state == .feedback && model.phase == .outputting {
+        if state == .feedback || state == .clean, model.phase == .outputting {
             // Consume completion once feedback takes over; closing the review must
             // never resurrect its preceding checkmark.
             model.phase = .idle
             model.awaitingFeedback = false
         }
+        let panel = ensurePanel()
+        // The first review height comes from the mounted view, one layout pass after this one.
+        if state != .feedback { measuredReview = nil }
+        let clean = state == .clean ? feedback.clean : model.clean
+        // The window has room for the new shape before the view starts to grow into it.
+        if let next = model.layout(for: state, clean: clean, reviewHeight: measuredReview) { fit(next) }
+        if state == .feedback {
+            let content = ReviewContent(feedback)
+            if model.review != content { model.review = content }
+        }
+        if model.clean != clean { model.clean = clean }
+        if model.reviewHeight != measuredReview { model.reviewHeight = measuredReview }
         // The view draws what the window is sized for, and keeps its last state while fading out.
         if model.presented != state { model.presented = state }
-        let panel = ensurePanel()
-        // Only the review uses the system shadow. It would lag behind the dictation window's
-        // changing outline, so that window draws its own.
-        let shadowed = state == .feedback
-        if panel.hasShadow != shadowed {
-            panel.hasShadow = shadowed
-            panel.invalidateShadow()
-        }
-        // A mounted host does not resize its window when observed content changes.
-        // Size it for the new presentation before showing it, including after the
-        // dictation window has been hidden while feedback is still being analyzed.
-        if let next = model.layout(for: state) { fit(next) }
-        else if let hosting {
-            settling?.cancel(); settling = nil; layout = nil
-            resize(to: hosting.fittingSize)
-        }
         appear(panel)
+    }
+
+    private func reviewMeasured(_ height: CGFloat) {
+        guard height > 1, measuredReview != height else { return }
+        measuredReview = height
+        scheduleUpdate()
     }
 
     /// The shape animates inside its window, so the window grows before it and shrinks after it.
@@ -214,10 +217,10 @@ final class DynamicIslandController {
         if !panel.isVisible { panel.orderFrontRegardless() } // Never activates Voxa or changes the paste target.
     }
 
-    /// The dictation window fades its own contents. Animating the native window's opacity instead
-    /// can leave it stuck invisible when macOS skips the animation. A review closes at once.
+    /// The window fades its own contents. Animating the native window's opacity instead can leave
+    /// it stuck invisible when macOS skips the animation.
     private func leave() {
-        guard let panel, panel.isVisible, model.presented != .feedback else { disappear(); return }
+        guard let panel, panel.isVisible else { disappear(); return }
         guard leaving == nil else { return }
         model.leaving = true
         leaving = Task { [weak self] in
@@ -232,6 +235,9 @@ final class DynamicIslandController {
         if model.leaving { model.leaving = false }
         settling?.cancel(); settling = nil; layout = nil
         if model.presented != nil { model.presented = nil }
+        measuredReview = nil
+        if model.reviewHeight != nil { model.reviewHeight = nil }
+        if model.review != nil { model.review = nil }
     }
 
     private func ensurePanel() -> NSPanel {
@@ -249,13 +255,9 @@ final class DynamicIslandController {
         panel.collectionBehavior = [.canJoinAllSpaces, .fullScreenAuxiliary, .ignoresCycle]
         panel.isReleasedWhenClosed = false
         let root = VoxaIslandView(activity: model, feedback: feedback,
-            maximumHeight: max(240, min(800, (availableFrame ?? visible).height - 64)),
+            maximumHeight: Self.reviewLimit(visible),
             allowsDragging: true,
-            onSizeChange: { [weak self] size in
-                guard let self, self.model.presented == .feedback else { return }
-                self.resize(to: size)
-            },
-            onContentChange: { [weak self] in self?.scheduleUpdate() },
+            onReviewHeight: { [weak self] in self?.reviewMeasured($0) },
             onMove: { [weak self] start, current, ended in self?.move(start: start, current: current, ended: ended) })
         let hosting = DynamicIslandHostingView(rootView: root)
         self.hosting = hosting
@@ -292,13 +294,13 @@ final class DynamicIslandController {
         if let hosting {
             // Updating the same hosting root preserves the selected lesson.
             var root = hosting.rootView
-            root.maximumHeight = max(240, min(800, frame.height - 64))
+            root.maximumHeight = Self.reviewLimit(frame)
             hosting.rootView = root
         }
     }
 
     private func resize(to size: CGSize) {
-        guard dragStartFrame == nil, let panel, let frame = availableFrame, model.presented != nil,
+        guard dragStartFrame == nil, let panel, let frame = availableFrame,
               size.width.isFinite, size.height.isFinite, size.width > 1, size.height > 1 else { return }
         let fitted = fittedFrame(size: size, visible: frame)
         if panel.frame != fitted { panel.setFrame(fitted, display: true) }
@@ -314,8 +316,10 @@ final class DynamicIslandController {
             screenFrame: screen, visibleFrame: visible, margin: margin)
     }
 
-    /// Clear space around the shape in the current window. Positions are those of the shape.
-    private var margin: CGFloat { model.presented == .feedback ? 0 : DictationLayout.margin }
+    /// Clear space around the shape. Positions are those of the shape.
+    private let margin = DictationLayout.margin
+
+    private static func reviewLimit(_ frame: CGRect) -> CGFloat { max(240, min(800, frame.height - 64)) }
 
     private func move(start: CGPoint, current: CGPoint, ended: Bool) {
         guard let panel, panel.isVisible else { dragStartFrame = nil; dragStartMouse = nil; return }

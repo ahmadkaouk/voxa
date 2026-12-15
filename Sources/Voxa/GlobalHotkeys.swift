@@ -12,8 +12,6 @@ final class GlobalHotkeyBridge {
     private var discardShortcut = FeedbackShortcut(keyCode: KeyCode.escape, modifiers: [])
     var onCompareFeedback: (() -> Bool)?
     private var compareShortcut = FeedbackShortcut(hotkey: .defaultCompareFeedback)
-    var onRetryFeedback: (() -> Bool)?
-    private var retryShortcut = FeedbackShortcut(hotkey: .defaultRetryFeedback)
 
     var onToggleActivated: (() -> Void)?
 
@@ -94,18 +92,15 @@ final class GlobalHotkeyBridge {
         saveShortcut = FeedbackShortcut(keyCode: saveShortcut.keyCode, modifiers: saveShortcut.modifiers)
         discardShortcut = FeedbackShortcut(keyCode: discardShortcut.keyCode, modifiers: discardShortcut.modifiers)
         compareShortcut = FeedbackShortcut(keyCode: compareShortcut.keyCode, modifiers: compareShortcut.modifiers)
-        retryShortcut = FeedbackShortcut(keyCode: retryShortcut.keyCode, modifiers: retryShortcut.modifiers)
     }
 
     func updateBindings(toggle: HotkeyOption, finishAndSubmit: HotkeyOption,
                         saveFeedback: HotkeyOption = .defaultSaveFeedback, cancel: HotkeyOption = .defaultCancel,
-                        compareFeedback: HotkeyOption = .defaultCompareFeedback,
-                        retryFeedback: HotkeyOption = .defaultRetryFeedback) {
+                        compareFeedback: HotkeyOption = .defaultCompareFeedback) {
         submitShortcut = FinishAndSubmitShortcut(hotkey: finishAndSubmit)
         saveShortcut = FeedbackShortcut(hotkey: saveFeedback)
         discardShortcut = FeedbackShortcut(hotkey: cancel)
         compareShortcut = FeedbackShortcut(hotkey: compareFeedback)
-        retryShortcut = FeedbackShortcut(hotkey: retryFeedback)
         queue.async { [weak self] in
             guard let self else { return }
             self.toggleHotkey = toggle
@@ -214,9 +209,6 @@ final class GlobalHotkeyBridge {
         }) { return true }
         if compareShortcut.consume(keyCode: keyCode, isDown: isDown, flags: flags, isRepeat: isRepeat, activate: {
             queue.sync(execute: { isEnabled }) && onCompareFeedback?() == true
-        }) { return true }
-        if retryShortcut.consume(keyCode: keyCode, isDown: isDown, flags: flags, isRepeat: isRepeat, activate: {
-            queue.sync(execute: { isEnabled }) && onRetryFeedback?() == true
         }) { return true }
         return submitShortcut.consume(keyCode: keyCode, isDown: isDown, flags: flags, isRepeat: isRepeat) {
             queue.sync(execute: { isEnabled }) && onFinishAndSubmit?() == true

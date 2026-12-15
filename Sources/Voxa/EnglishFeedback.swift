@@ -14,95 +14,29 @@ enum FeedbackKind: String, Codable, Sendable, CaseIterable {
     }
 }
 
-struct SpokenAlternative: Codable, Equatable, Sendable {
-    let wording: String
-    let explanation: String
-    let pattern: String?
-    let focus: LearningFocus?
-
-    init(wording: String, explanation: String, pattern: String? = nil, focus: LearningFocus? = nil) {
-        self.wording = wording; self.explanation = explanation
-        self.pattern = pattern; self.focus = focus
-    }
-
-    var isValid: Bool {
-        !wording.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && wording.count <= 400
-            && !explanation.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && explanation.count <= 180
-            && EnglishFeedback.validPattern(pattern)
-    }
-}
-
 struct EnglishFeedback: Codable, Equatable, Sendable {
-    static let alternativeLimit = 3
-
     let kind: FeedbackKind
     let original: String
     let suggestion: String
     let explanation: String
     /// No longer requested; kept so older saved data still decodes.
     let practicePrompt: String
-    /// Other natural ways to say the suggestion; each explanation says how it differs.
-    let alternatives: [SpokenAlternative]
     let pattern: String?
     let focus: LearningFocus?
     /// The specific habit this correction belongs to, when it is one the speaker may repeat.
     let habit: HabitTag?
 
     init(kind: FeedbackKind, original: String, suggestion: String, explanation: String,
-         practicePrompt: String, alternatives: [SpokenAlternative] = [],
-         pattern: String? = nil, focus: LearningFocus? = nil, habit: HabitTag? = nil) {
+         practicePrompt: String, pattern: String? = nil, focus: LearningFocus? = nil, habit: HabitTag? = nil) {
         self.kind = kind; self.original = original; self.suggestion = suggestion
         self.explanation = explanation; self.practicePrompt = practicePrompt
-        self.alternatives = alternatives
         self.pattern = pattern; self.focus = focus; self.habit = habit
-    }
-
-    init(kind: FeedbackKind, original: String, suggestion: String, explanation: String,
-         practicePrompt: String, alternative: SpokenAlternative?,
-         pattern: String? = nil, focus: LearningFocus? = nil) {
-        self.init(kind: kind, original: original, suggestion: suggestion, explanation: explanation,
-                  practicePrompt: practicePrompt, alternatives: alternative.map { [$0] } ?? [],
-                  pattern: pattern, focus: focus)
-    }
-
-    private enum CodingKeys: String, CodingKey {
-        case kind, original, suggestion, explanation, practicePrompt, alternatives, alternative, pattern, focus, habit
-    }
-
-    init(from decoder: Decoder) throws {
-        let values = try decoder.container(keyedBy: CodingKeys.self)
-        kind = try values.decode(FeedbackKind.self, forKey: .kind)
-        original = try values.decode(String.self, forKey: .original)
-        suggestion = try values.decode(String.self, forKey: .suggestion)
-        explanation = try values.decode(String.self, forKey: .explanation)
-        practicePrompt = try values.decode(String.self, forKey: .practicePrompt)
-        // Lessons saved before multiple alternatives kept at most one, under `alternative`.
-        alternatives = try values.decodeIfPresent([SpokenAlternative].self, forKey: .alternatives)
-            ?? values.decodeIfPresent(SpokenAlternative.self, forKey: .alternative).map { [$0] } ?? []
-        pattern = try values.decodeIfPresent(String.self, forKey: .pattern)
-        focus = try values.decodeIfPresent(LearningFocus.self, forKey: .focus)
-        habit = try values.decodeIfPresent(HabitTag.self, forKey: .habit)
-    }
-
-    func encode(to encoder: Encoder) throws {
-        var values = encoder.container(keyedBy: CodingKeys.self)
-        try values.encode(kind, forKey: .kind)
-        try values.encode(original, forKey: .original)
-        try values.encode(suggestion, forKey: .suggestion)
-        try values.encode(explanation, forKey: .explanation)
-        try values.encode(practicePrompt, forKey: .practicePrompt)
-        if !alternatives.isEmpty { try values.encode(alternatives, forKey: .alternatives) }
-        try values.encodeIfPresent(pattern, forKey: .pattern)
-        try values.encodeIfPresent(focus, forKey: .focus)
-        try values.encodeIfPresent(habit, forKey: .habit)
     }
 
     var isValid: Bool {
         guard Self.validPattern(pattern) else { return false }
-        if kind == .transcriptionIssue, focus != nil || pattern != nil || habit != nil || !alternatives.isEmpty { return false }
+        if kind == .transcriptionIssue, focus != nil || pattern != nil || habit != nil { return false }
         if kind == .grammar || kind == .construction, let focus, !focus.isGrammar { return false }
-        guard alternatives.count <= Self.alternativeLimit, Set(alternatives.map(\.wording)).count == alternatives.count,
-              alternatives.allSatisfy({ $0.isValid && $0.wording != suggestion && $0.wording != original }) else { return false }
         let required = [original, suggestion, explanation]
         return required.allSatisfy { !$0.trimmingCharacters(in: .whitespacesAndNewlines).isEmpty && $0.count <= 400 }
             && original != suggestion && practicePrompt.count <= 240
@@ -131,12 +65,6 @@ struct EnglishFeedback: Codable, Equatable, Sendable {
                 }
             } else {
                 unique.append(valid)
-            }
-        }
-        let corrections = unique.filter { $0.kind == .grammar || $0.kind == .construction }
-        unique.removeAll { finding in
-            finding.kind == .phrasing && corrections.contains {
-                $0.original == finding.original && $0.alternatives.contains { $0.wording == finding.suggestion }
             }
         }
         // The model ranks findings most important first; keep that order.

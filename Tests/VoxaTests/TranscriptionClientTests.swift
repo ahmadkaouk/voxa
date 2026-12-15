@@ -373,14 +373,8 @@ enum TranscriptionClientChecks {
             let schema = String(decoding: try JSONSerialization.data(withJSONObject: format["schema"]!), as: UTF8.self)
             try unitExpect(!schema.contains(#""type":["#))
         }
-        // A second try shares the translation.
-        for body in [try RetryClient.requestBody(first: "a", fixes: [FeedbackChecks.lesson], second: "b")] {
-            let claude = try JSONSerialization.jsonObject(with: FeedbackClient.anthropicBody(fromChat: body)) as! [String: Any]
-            let text = String(decoding: try JSONSerialization.data(withJSONObject: claude), as: UTF8.self)
-            try unitExpect(!text.contains(#""type":["#) && text.contains(#""anyOf""#))
-        }
         // Haiku 5.5 has no server-side fallback, so neither the field nor its beta is sent.
-        let chat = try RetryClient.requestBody(first: "a", fixes: [FeedbackChecks.lesson], second: "b")
+        let chat = try FeedbackClient.requestBody(FeedbackChecks.lesson.original)
         let haiku = try JSONSerialization.jsonObject(with: FeedbackClient.anthropicBody(fromChat: chat, model: .haiku)) as! [String: Any]
         try unitEqual(haiku["model"] as? String, "claude-haiku-5-5")
         try unitExpect(haiku["fallbacks"] == nil)

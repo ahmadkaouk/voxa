@@ -36,6 +36,11 @@ final class ActivityOverlayModel: ObservableObject {
     @Published private(set) var levels = ActivityOverlayModel.silence
     @Published var minimized = false
     @Published var hovering = false
+    /// What the review window shows. Kept while it fades out, after the review itself is gone.
+    @Published var review: ReviewContent?
+    /// Measured once the review is laid out; nil until then.
+    @Published var reviewHeight: CGFloat?
+    @Published var clean: CleanDictation?
     static let silence = [Double](repeating: 0, count: 60)
     private static let wordFont = Look.measuringFont(18, weight: 500)
     private static func measure(_ text: String) -> CGFloat {
@@ -70,7 +75,13 @@ final class ActivityOverlayModel: ObservableObject {
     }
 
     func layout(for presentation: IslandPresentation) -> DictationLayout? {
-        DictationLayout.resolve(presentation, minimized: minimized, hovering: hovering, lines: lines.count)
+        layout(for: presentation, clean: clean, reviewHeight: reviewHeight)
+    }
+
+    /// The layout a change would lead to, before the view is told about it.
+    func layout(for presentation: IslandPresentation, clean: CleanDictation?, reviewHeight: CGFloat?) -> DictationLayout? {
+        DictationLayout.resolve(presentation, minimized: minimized, hovering: hovering, lines: lines.count,
+                                cleanWidth: clean.map(CleanPill.width) ?? 0, reviewHeight: reviewHeight)
     }
 }
 

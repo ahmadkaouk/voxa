@@ -1,43 +1,28 @@
 import AppKit
 import SwiftUI
 
-/// Everything the dictation cycle shows, in one host window: the dictation window, then the review.
-/// The contents change without replacing the host or moving the bottom edge.
+/// Everything the dictation cycle shows, in one host window: the live words, the wait, then the
+/// review. It is one shape that changes size, so nothing is replaced and the bottom edge stays put.
 struct VoxaIslandView: View {
     @ObservedObject var activity: ActivityOverlayModel
-    @ObservedObject var feedback: FeedbackController
+    let feedback: FeedbackController
     var maximumHeight: CGFloat = 680
     var allowsDragging = false
-    /// Reports the review's size only. The dictation window's size comes from DictationLayout.
-    var onSizeChange: (CGSize) -> Void = { _ in }
-    var onContentChange: () -> Void = {}
+    /// The height the review needs. Every other size comes from DictationLayout.
+    var onReviewHeight: (CGFloat) -> Void = { _ in }
     var onMove: (CGPoint, CGPoint, Bool) -> Void = { _, _, _ in }
 
-    private var presentation: IslandPresentation {
-        activity.presented ?? IslandPresentation.resolve(activity: activity.phase.islandActivity,
-            feedbackVisible: feedback.panelVisible, awaitingFeedback: activity.awaitingFeedback,
-            isAnalyzing: feedback.isAnalyzing, reviewHeld: feedback.holdsReviewForRetry)
-    }
-
     var body: some View {
-        let isFeedback = presentation == .feedback
         ZStack {
-            if isFeedback {
-                FeedbackReviewView(controller: feedback, maximumHeight: maximumHeight, island: true,
-                    embeddedInIsland: true, onSizeChange: onContentChange,
-                    onMove: allowsDragging ? onMove : nil)
-                    .frame(width: FeedbackReviewView.width(for: feedback))
-                    .fixedSize(horizontal: false, vertical: true)
-                    .modifier(ReviewSurface())
-                    .onGeometryChange(for: CGSize.self) { $0.size } action: { onSizeChange($0) }
-            } else if presentation != .hidden {
+            if let presentation = activity.presented, presentation != .hidden {
                 DictationWindowView(activity: activity, presentation: presentation,
-                                    onMove: allowsDragging ? onMove : nil)
+                                    review: .init(feedback), maximumHeight: maximumHeight,
+                                    onReviewHeight: onReviewHeight, onMove: allowsDragging ? onMove : nil)
                     .padding(DictationLayout.margin)
             }
         }
         // The native window may be larger than the shape while the shape is still changing size.
-        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: isFeedback ? .top : .bottom)
+        .frame(maxWidth: .infinity, maxHeight: .infinity, alignment: .bottom)
     }
 }
 
@@ -83,17 +68,6 @@ struct InactiveHover: NSViewRepresentable {
                 self.onChange(value)
             }
         }
-    }
-}
-
-private struct ReviewSurface: ViewModifier {
-    @Environment(\.colorSchemeContrast) private var contrast
-    func body(content: Content) -> some View {
-        let shape = RoundedRectangle(cornerRadius: 26, style: .continuous)
-        content
-            .background(Look.ground, in: shape)
-            .overlay(shape.strokeBorder(.primary.opacity(contrast == .increased ? 0.45 : 0.1), lineWidth: 0.5))
-            .clipShape(shape)
     }
 }
 

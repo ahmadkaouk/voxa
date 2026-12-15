@@ -18,13 +18,15 @@ private actor IslandAnalysisGate {
 
 private struct IslandTestAnalyzer: FeedbackAnalyzing {
     var gate: IslandAnalysisGate?
+    /// How many mistakes it finds. With none, the dictation is already right.
+    var mistakes = 1
     func analyze(_ transcript: String, apiKey: String, knownPatterns: Set<LearningFocus>,
                  context: FeedbackTextContext?) async throws -> FeedbackAnalysis {
         await gate?.wait()
-        return .init(feedback: [.init(kind: .grammar, original: transcript,
-            suggestion: "Yesterday I went to the office.", explanation: "Use the past tense after yesterday.",
-            practicePrompt: "Say what you did yesterday.", focus: .pastTense)],
-            natural: [.init(said: transcript, natural: "Yesterday I was at the office.")])
+        return .init(feedback: (0..<mistakes).map { index in
+            .init(kind: .grammar, original: transcript, suggestion: "Yesterday I went to \(index == 0 ? "the" : "office \(index),") office.",
+                  explanation: "Use the past tense after yesterday.", practicePrompt: "", focus: .pastTense)
+        }, natural: [.init(said: transcript, natural: "Yesterday I was at the office.")])
     }
 }
 private enum IslandCheckError: Error { case missingPanel, missingScreen }
@@ -48,9 +50,19 @@ enum DynamicIslandControllerChecks {
     private static let fullSize = DictationLayout.window(lines: 2).windowSize
     private static let reviewingSize = DictationLayout.reviewing.windowSize
 
-    /// The visible shape, without the clear margin the dictation window draws its shadow in.
+    /// The visible shape, without the clear margin its shadow is drawn in.
     private static func shape(_ panel: NSWindow) -> CGRect {
-        panel.hasShadow ? panel.frame : panel.frame.insetBy(dx: DictationLayout.margin, dy: DictationLayout.margin)
+        panel.frame.insetBy(dx: DictationLayout.margin, dy: DictationLayout.margin)
+    }
+
+    /// The size the window ends at for what it shows now.
+    private static func settledSize(_ island: DynamicIslandController) -> CGSize? {
+        island.model.presented.flatMap { island.model.layout(for: $0)?.windowSize }
+    }
+
+    /// The review is measured, on screen, and the window has finished growing to it.
+    private static func showsReview(_ island: DynamicIslandController, in panel: NSWindow) -> Bool {
+        island.model.presented == .feedback && island.model.reviewHeight != nil && panel.frame.size == settledSize(island)
     }
 
     private static func expectBottomPlacement(_ panel: NSWindow) throws {
@@ -61,8 +73,9 @@ enum DynamicIslandControllerChecks {
         try unitExpect(screen.visibleFrame.contains(panel.frame))
     }
 
-    private static func makeFeedback(gate: IslandAnalysisGate? = nil) -> FeedbackController {
-        let feedback = FeedbackController(client: IslandTestAnalyzer(gate: gate))
+    private static func makeFeedback(gate: IslandAnalysisGate? = nil, mistakes: Int = 1,
+                                     cleanSeconds: Double = 2.6) -> FeedbackController {
+        let feedback = FeedbackController(client: IslandTestAnalyzer(gate: gate, mistakes: mistakes), cleanSeconds: cleanSeconds)
         feedback.setEnabled(true)
         return feedback
     }
@@ -105,10 +118,10 @@ enum DynamicIslandControllerChecks {
         feedback.updateDictation(.idle)
         island.finishDelivery()
         try unitEqual(island.model.phase, .idle)
-        try await waitFor { panel.isVisible && panel.frame.width == FeedbackReviewView.width(for: feedback) && panel.frame.height > 100 }
+        try await waitFor { panel.isVisible && showsReview(island, in: panel) }
         try unitExpect(feedback.panelVisible)
         try expectBottomPlacement(panel)
-        try unitExpect(panel.hasShadow)
+        try unitExpect(!panel.hasShadow)
         let reviewFrame = panel.frame
         island.hide() // Repeated idle cleanup preserves an already-visible review.
         try await Task.sleep(for: .milliseconds(100))
@@ -139,7 +152,7 @@ enum DynamicIslandControllerChecks {
         try await waitFor { panel.isVisible && panel.frame.size == reviewingSize }
         try expectBottomPlacement(panel)
         await gate.open()
-        try await waitFor { feedback.panelVisible && panel.isVisible && panel.frame.width == FeedbackReviewView.width(for: feedback) && panel.frame.height > 100 }
+        try await waitFor { feedback.panelVisible && panel.isVisible && showsReview(island, in: panel) }
         try expectBottomPlacement(panel)
         feedback.dismiss()
         try await waitFor { !panel.isVisible }
@@ -176,7 +189,7 @@ enum DynamicIslandControllerChecks {
         feedback.updateDictation(.idle)
         try await waitFor {
             guard let panel = window(for: island) else { return false }
-            return panel.isVisible && panel.frame.width == FeedbackReviewView.width(for: feedback) && panel.frame.height > 100
+            return panel.isVisible && showsReview(island, in: panel)
         }
         guard let panel = window(for: island) else { throw IslandCheckError.missingPanel }
         let reviewFrame = panel.frame
@@ -184,14 +197,14 @@ enum DynamicIslandControllerChecks {
         island.hideAll()
         try unitExpect(!panel.isVisible)
         island.resume()
-        try await waitFor { panel.isVisible }
+        try await waitFor { panel.isVisible && showsReview(island, in: panel) }
         try unitEqual(panel.frame, reviewFrame)
-        // Showing the comparison must grow the native window rather than clip its footer.
-        try unitExpect(feedback.toggleComparison())
+        // Opening the full text must grow the native window rather than clip its footer.
+        try unitExpect(feedback.toggleFullText())
         try await waitFor { panel.isVisible && panel.frame.height > reviewFrame.height + 10 }
         try expectBottomPlacement(panel)
         try unitEqual(panel.frame.minY, reviewFrame.minY)
-        try unitExpect(feedback.toggleComparison())
+        try unitExpect(feedback.toggleFullText())
         try await waitFor { panel.isVisible && panel.frame == reviewFrame }
         try expectBottomPlacement(panel)
         await feedback.shutdown()
@@ -206,10 +219,10 @@ enum DynamicIslandControllerChecks {
         }
     }
 
-    /// Opening a fix changes only view-local state, so no controller publication
+    /// Showing the rest changes only view-local state, so no controller publication
     /// announces the taller review.
-    static func expandingAFixGrowsTheWindowUpward() async throws {
-        let feedback = makeFeedback()
+    static func hiddenMistakesGrowTheWindowUpward() async throws {
+        let feedback = makeFeedback(mistakes: ReviewContent.limit + 2)
         let island = makeIsland(feedback: feedback)
         defer { island.shutdown() }
         let context = DictationContext(id: UUID(), origin: .manual, settings: .init())
@@ -217,22 +230,43 @@ enum DynamicIslandControllerChecks {
         analyze(feedback, id: context.id)
         feedback.deliveryFinished(id: context.id)
         feedback.updateDictation(.idle)
-        try await waitFor {
-            guard let panel = window(for: island) else { return false }
-            return panel.isVisible && panel.frame.width == FeedbackReviewView.width(for: feedback) && panel.frame.height > 100
-        }
+        try await waitFor { window(for: island)?.isVisible == true && feedback.panelVisible && island.model.reviewHeight != nil }
         guard let panel = window(for: island) else { throw IslandCheckError.missingPanel }
-        try await Task.sleep(for: .milliseconds(100))
+        try await waitFor { showsReview(island, in: panel) }
+        try await Task.sleep(for: .milliseconds(600))
         let reviewFrame = panel.frame
         try expectBottomPlacement(panel)
-        // The first fix sits below the header and the card's column labels.
-        let fixRow = CGPoint(x: 100, y: reviewFrame.height - 115)
-        click(panel, at: fixRow)
-        try await waitFor { panel.frame.height > reviewFrame.height + 10 }
-        try await Task.sleep(for: .milliseconds(100))
+        // "+2 more" is the first thing in the bar at the bottom.
+        click(panel, at: CGPoint(x: DictationLayout.margin + 40, y: DictationLayout.margin + 26))
+        try await waitFor { panel.frame.height > reviewFrame.height + 50 }
+        try await waitFor { panel.frame.size == settledSize(island) }
         try expectBottomPlacement(panel)
-        click(panel, at: CGPoint(x: 100, y: panel.frame.height - 115))
-        try await waitFor { panel.frame == reviewFrame }
+        try unitEqual(panel.frame.minY, reviewFrame.minY)
+        await feedback.shutdown()
+    }
+
+    static func cleanDictationTurnsTheBarIntoGoodNews() async throws {
+        let gate = IslandAnalysisGate()
+        let feedback = makeFeedback(gate: gate, mistakes: 0, cleanSeconds: 0.5)
+        let island = makeIsland(feedback: feedback)
+        defer { island.shutdown() }
+        let context = DictationContext(id: UUID(), origin: .manual, settings: .init())
+        feedback.updateDictation(.starting(context, requested: nil))
+        show(.transcribing, on: island)
+        analyze(feedback, id: context.id)
+        feedback.deliveryFinished(id: context.id)
+        feedback.updateDictation(.idle)
+        island.finishDelivery()
+        try await waitFor { window(for: island)?.frame.size == reviewingSize }
+        guard let panel = window(for: island) else { throw IslandCheckError.missingPanel }
+        await gate.open()
+        try await waitFor { feedback.clean != nil && island.model.presented == .clean }
+        try unitExpect(panel.isVisible && !feedback.panelVisible)
+        try unitEqual(panel.frame.height, reviewingSize.height) // Still a pill, never a window to close.
+        try expectBottomPlacement(panel)
+        // It leaves by itself.
+        try await waitFor { !panel.isVisible }
+        try unitExpect(feedback.clean == nil)
         await feedback.shutdown()
     }
 
@@ -271,7 +305,7 @@ enum DynamicIslandControllerChecks {
         feedback.deliveryFinished(id: context.id)
         feedback.updateDictation(.idle)
         island.hide()
-        try await waitFor { panel.isVisible && panel.frame.width == FeedbackReviewView.width(for: feedback) && panel.frame.height > 100 }
+        try await waitFor { panel.isVisible && showsReview(island, in: panel) }
         try unitEqual(shape(panel).midX, anchor.midX)
         try unitEqual(shape(panel).minY, anchor.minY)
         island.shutdown()
@@ -373,7 +407,8 @@ enum DynamicIslandControllerChecks {
         ("native island: delayed feedback grows from the waiting bar", delayedFeedbackResizesTheWaitingBar),
         ("native island: pasted text hides immediately without feedback", pastedTextWithoutFeedbackHidesTheBar),
         ("native island: feedback creates and reopens its full window", feedbackCreatesAndReopensItsFullWindow),
-        ("native island: expanding a fix grows the window upward", expandingAFixGrowsTheWindowUpward),
+        ("native island: showing the hidden mistakes grows the window upward", hiddenMistakesGrowTheWindowUpward),
+        ("native island: a clean dictation turns the waiting bar into good news", cleanDictationTurnsTheBarIntoGoodNews),
         ("native island: dragged position survives feedback and app restart", draggedPositionSurvivesFeedbackAndRestart)
     ]
 }
@@ -406,7 +441,8 @@ final class DynamicIslandControllerTests: XCTestCase {
     func testDelayedFeedbackResizesWaitingBar() async throws { try await DynamicIslandControllerChecks.delayedFeedbackResizesTheWaitingBar() }
     func testPastedTextWithoutFeedbackHidesBar() async throws { try await DynamicIslandControllerChecks.pastedTextWithoutFeedbackHidesTheBar() }
     func testFeedbackCreatesAndReopensWindow() async throws { try await DynamicIslandControllerChecks.feedbackCreatesAndReopensItsFullWindow() }
-    func testExpandingAFixGrowsWindowUpward() async throws { try await DynamicIslandControllerChecks.expandingAFixGrowsTheWindowUpward() }
+    func testHiddenMistakesGrowWindowUpward() async throws { try await DynamicIslandControllerChecks.hiddenMistakesGrowTheWindowUpward() }
+    func testCleanDictation() async throws { try await DynamicIslandControllerChecks.cleanDictationTurnsTheBarIntoGoodNews() }
     func testLiveWordsGrowTheWindow() async throws { try await DynamicIslandControllerChecks.liveWordsGrowTheWindowAndItsSizeIsRemembered() }
     func testWordsWrapWithoutMoving() async throws { try await DynamicIslandControllerChecks.wordsWrapWithoutMoving() }
     func testDraggedPositionSurvivesRestart() async throws { try await DynamicIslandControllerChecks.draggedPositionSurvivesFeedbackAndRestart() }

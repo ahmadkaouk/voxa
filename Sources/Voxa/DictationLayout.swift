@@ -10,6 +10,10 @@ enum DictationLayout: Equatable {
     case small, smallControls
     /// English feedback is on its way.
     case reviewing
+    /// A dictation without mistakes, as wide as its message.
+    case clean(width: CGFloat)
+    /// The mistakes, as tall as they need.
+    case review(height: CGFloat)
     case done
 
     static let width: CGFloat = 440
@@ -26,10 +30,14 @@ enum DictationLayout: Equatable {
     /// Clear space around the shape where its shadow is drawn.
     static let margin: CGFloat = 16
 
-    /// nil when the window is hidden or shows a review, which has its own size.
-    static func resolve(_ presentation: IslandPresentation, minimized: Bool, hovering: Bool, lines: Int) -> Self? {
+    /// nil when the window is hidden. A review keeps the waiting pill until its height is known,
+    /// so the pill is what grows into it.
+    static func resolve(_ presentation: IslandPresentation, minimized: Bool, hovering: Bool, lines: Int,
+                        cleanWidth: CGFloat = 0, reviewHeight: CGFloat? = nil) -> Self? {
         switch presentation {
-        case .hidden, .feedback: return nil
+        case .hidden: return nil
+        case .feedback: return reviewHeight.map { .review(height: $0) } ?? .reviewing
+        case .clean: return .clean(width: cleanWidth)
         case .recording where minimized: return hovering ? .smallControls : .small
         case .processing where minimized: return .small
         case .recording, .processing:
@@ -47,6 +55,8 @@ enum DictationLayout: Equatable {
         case .small: return CGSize(width: 124, height: Self.pillHeight)
         case .smallControls: return CGSize(width: 204, height: Self.pillHeight)
         case .reviewing: return CGSize(width: 136, height: Self.pillHeight)
+        case .clean(let width): return CGSize(width: min(max(width, Self.pillHeight), Self.width), height: Self.pillHeight)
+        case .review(let height): return CGSize(width: Self.width, height: height)
         case .done: return CGSize(width: Self.pillHeight, height: Self.pillHeight)
         }
     }
@@ -56,9 +66,13 @@ enum DictationLayout: Equatable {
         CGSize(width: size.width + 2 * Self.margin, height: size.height + 2 * Self.margin)
     }
 
+    var isReview: Bool { if case .review = self { return true } else { return false } }
+
     var cornerRadius: CGFloat {
-        if case .window = self { return 25 }
-        return Self.pillHeight / 2
+        switch self {
+        case .window, .review: return 25
+        case .small, .smallControls, .reviewing, .clean, .done: return Self.pillHeight / 2
+        }
     }
 }
 
