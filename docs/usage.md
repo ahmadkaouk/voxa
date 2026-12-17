@@ -56,7 +56,7 @@ Missing permissions also have **Enable…** actions in Voxa's menu.
 | --- | --- |
 | Start / Stop | Press **Option + F** to start; press again to finish and paste |
 | Record with the mouse | Choose Start Recording in the Voxa menu, then click the stop square on the bar to finish |
-| Finish & Send | Press **Option + G** while recording in Autopaste mode |
+| Finish & Send | Press **Option + D** while recording in Autopaste mode |
 | Discard a recording | Press **Esc** while recording (also cancels microphone startup) |
 
 Choose the transcription model, output mode, and recording limit directly from

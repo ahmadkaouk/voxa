@@ -87,7 +87,7 @@ struct HotkeyOption: Identifiable, Equatable {
         keyDisplays: ["G"]
     )
     static let defaultToggle = optionF
-    static let defaultFinishAndSubmit = optionG
+    static let defaultFinishAndSubmit = HotkeyOption(keyCodes: [KeyCode.d], modifiers: .option)
     static let defaultSaveFeedback = HotkeyOption(keyCodes: [KeyCode.s], modifiers: .command)
     static let defaultCancel = HotkeyOption(keyCodes: [KeyCode.escape], modifiers: [])
     /// Shows or hides the sentence-by-sentence comparison while feedback is open.

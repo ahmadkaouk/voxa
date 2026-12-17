@@ -315,7 +315,7 @@ final class AppController: ObservableObject {
     }
     func setFinishAndSubmitHotkey(_ value: HotkeyOption) {
         guard value.isValidForSubmit else {
-            settingsError = "Finish & Send needs one key plus a modifier, such as Option + G."; return
+            settingsError = "Finish & Send needs one key plus a modifier, such as Option + D."; return
         }
         guard acceptsShortcut(value, replacing: "Finish & Send") else { return }
         update { $0.finishAndSubmitHotkey = value.persistedValue }

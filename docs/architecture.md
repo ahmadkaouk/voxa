@@ -44,7 +44,7 @@ updates the session if no newer recording has started. The window leaves deliver
 read signal without a paste confirmation. It stays hidden or shows pending English
 analysis; a ready review opens once clipboard cleanup finishes.
 
-The configurable Finish & Send chord (Option+G by default) requests paste-and-submit
+The configurable Finish & Send chord (Option+D by default) requests paste-and-submit
 while recording in Autopaste mode. Plain Enter is never a built-in recording action.
 The chord is swallowed only when the session accepts submission; repeats and the
 key-up remain swallowed even if its modifier is released first. The non-consuming

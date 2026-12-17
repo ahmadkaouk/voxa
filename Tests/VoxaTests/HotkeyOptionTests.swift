@@ -95,6 +95,7 @@ enum HotkeyOptionChecks {
     }
 
     static func testFinishAndSubmitShortcut() throws {
+        try unitEqual(HotkeyOption.defaultFinishAndSubmit.symbolLabel, "⌥D")
         for binding in [HotkeyOption.defaultFinishAndSubmit,
                         HotkeyOption(keyCodes: [KeyCode.returnKey], modifiers: [.control, .command])] {
             var shortcut = FinishAndSubmitShortcut(hotkey: binding)
@@ -107,7 +108,7 @@ enum HotkeyOptionChecks {
                     return accepted
                 }
             }
-            for key: UInt16 in [KeyCode.returnKey, 76, KeyCode.g] {
+            for key: UInt16 in [KeyCode.returnKey, 76, KeyCode.d, KeyCode.g] {
                 try unitExpect(!press(true, key: key, flags: [])) // Plain typing never submits.
                 try unitExpect(!press(false, key: key, flags: []))
             }

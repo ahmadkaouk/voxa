@@ -93,7 +93,7 @@ Follow the [installation guide](docs/usage.md#install), then:
 | Action | Shortcut |
 | --- | --- |
 | Start / Stop dictation | **Option + F** |
-| Finish & Send while recording in Autopaste mode | **Option + G** |
+| Finish & Send while recording in Autopaste mode | **Option + D** |
 | Show your whole dictation said more naturally | **Command + D** |
 | Close the feedback review | **Command + S** |
 | Discard a recording or close feedback | **Esc** |
